@@ -23,13 +23,6 @@ class Dashboard(web.View):
             informasjon = self.request.rel_url.query["informasjon"]
         except Exception:
             informasjon = ""
-        try:
-            create_new = False
-            new = self.request.rel_url.query["new"]
-            if new != "":
-                create_new = True
-        except Exception:
-            create_new = False
 
         # check login
         username = ""
@@ -50,7 +43,6 @@ class Dashboard(web.View):
                 "dashboard.html",
                 self.request,
                 {
-                    "create_new": create_new,
                     "lopsinfo": "Status",
                     "event": event,
                     "event_id": event_id,
