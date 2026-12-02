@@ -1137,8 +1137,14 @@ async def get_heat_separators(token: str, event_id: str, raceclass: str) -> list
     return heat_separators
 
 
-async def copy_format_to_event(token: str, event_id: str, format_name: str) -> None:
-    """Give the event its own copy of the global format with this name."""
+RESULTS_REFUSAL = (
+    "Formatet kan ikke byttes fordi arrangementet har resultater. "
+    "Slett passeringer og resultater først om formatet må byttes."
+)
+
+
+async def get_global_format(token: str, format_name: str) -> dict:
+    """Get the global format with this name, or raise if there is none."""
     competition_format = (
         await CompetitionFormatAdapter().get_competition_format_by_name(
             token, format_name
@@ -1147,7 +1153,18 @@ async def copy_format_to_event(token: str, event_id: str, format_name: str) -> N
     if not competition_format:
         msg = f"Fant ikke formatet {format_name}."
         raise Exception(msg)
+    return competition_format
+
+
+async def copy_format_to_event(token: str, event_id: str, format_name: str) -> None:
+    """Give the event its own copy of the global format with this name."""
+    competition_format = await get_global_format(token, format_name)
     await EventsAdapter().set_event_format(token, event_id, competition_format)
+
+
+def is_result(time_event: dict) -> bool:
+    """Return True for passings; next-race templates are not results."""
+    return time_event["timing_point"] != "Template"
 
 
 async def get_format_change_status(token: str, event_id: str) -> dict:
@@ -1159,7 +1176,7 @@ async def get_format_change_status(token: str, event_id: str) -> dict:
     deleted when the format is changed.
     """
     time_events = await TimeEventsAdapter().get_time_events_by_event_id(token, event_id)
-    has_results = any(t["timing_point"] != "Template" for t in time_events) or bool(
+    has_results = any(is_result(t) for t in time_events) or bool(
         await RaceclassResultsAdapter().get_all_raceclass_results(event_id)
     )
     raceplans = await RaceplansAdapter().get_all_raceplans(token, event_id)
@@ -1167,7 +1184,21 @@ async def get_format_change_status(token: str, event_id: str) -> dict:
     return {
         "has_results": has_results,
         "has_raceplan": bool(raceplans or startlists or time_events),
+        "raceplans": raceplans,
     }
+
+
+async def delete_next_race_templates(token: str, event_id: str) -> None:
+    """Delete the next-race templates; refuse if passings have come in.
+
+    The time events are read again here, so a passing recorded since the
+    check stops the change before anything is deleted.
+    """
+    time_events = await TimeEventsAdapter().get_time_events_by_event_id(token, event_id)
+    if any(is_result(t) for t in time_events):
+        raise Exception(RESULTS_REFUSAL)
+    for time_event in time_events:
+        await TimeEventsAdapter().delete_time_event(token, time_event["id"])
 
 
 async def change_event_format(
@@ -1179,13 +1210,11 @@ async def change_event_format(
     when the user has confirmed that they are deleted; they must then be
     generated again.
     """
+    # Get the new format first, so nothing is deleted if it is gone:
+    competition_format = await get_global_format(token, format_name)
     status = await get_format_change_status(token, event_id)
     if status["has_results"]:
-        msg = (
-            "Formatet kan ikke byttes fordi arrangementet har resultater. "
-            "Slett passeringer og resultater først om formatet må byttes."
-        )
-        raise Exception(msg)
+        raise Exception(RESULTS_REFUSAL)
     informasjon = ""
     if status["has_raceplan"]:
         if not confirmed:
@@ -1194,11 +1223,12 @@ async def change_event_format(
                 "De må lages på nytt etterpå."
             )
             raise Exception(msg)
-        await delete_time_events(token, event_id)  # only next-race templates
+        await delete_next_race_templates(token, event_id)
         await delete_start_lists(token, event_id)
-        await RaceplansAdapter().delete_raceplans(token, event_id)
+        if status["raceplans"]:
+            await RaceplansAdapter().delete_raceplans(token, event_id)
         informasjon = " Kjøreplan og startlister er slettet og må lages på nytt."
-    await copy_format_to_event(token, event_id, format_name)
+    await EventsAdapter().set_event_format(token, event_id, competition_format)
     return f"Formatet er byttet til {format_name}.{informasjon}"
 
 
