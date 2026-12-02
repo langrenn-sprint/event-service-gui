@@ -15,6 +15,7 @@ from event_service_gui.adapters import (
     ContestantsAdapter,
     EventsAdapter,
     RaceclassesAdapter,
+    RaceclassResultsAdapter,
     RaceplansAdapter,
     StartAdapter,
     TimeEventsAdapter,
@@ -283,14 +284,21 @@ async def check_login_open(self) -> dict:
     return user
 
 
-async def create_default_competition_format(token: str, format_name: str) -> str:
-    """Create default competition formats."""
-    request_body = CompetitionFormatAdapter().get_default_competition_format(
-        format_name
-    )
-    return await CompetitionFormatAdapter().create_competition_format(
-        token, request_body
-    )
+async def load_standard_competition_formats(token: str) -> str:
+    """Create the standard competition formats whose names don't exist yet.
+
+    Existing formats are left as they are, also when they have been edited.
+    """
+    adapter = CompetitionFormatAdapter()
+    existing = {c["name"] for c in await adapter.get_competition_formats(token)}
+    created = []
+    for standard_format in adapter.get_standard_competition_formats():
+        if standard_format["name"] not in existing:
+            await adapter.create_competition_format(token, standard_format)
+            created.append(standard_format["name"])
+    if not created:
+        return "Alle standardformatene finnes allerede."
+    return f"Lastet inn standardformat: {', '.join(created)}."
 
 
 def get_display_style(start_time: str, event: dict) -> str:
@@ -1127,3 +1135,124 @@ async def get_heat_separators(token: str, event_id: str, raceclass: str) -> list
             count += race["no_of_contestants"]
             heat_separators.append(count)
     return heat_separators
+
+
+RESULTS_REFUSAL = (
+    "Formatet kan ikke byttes fordi arrangementet har resultater. "
+    "Slett passeringer og resultater først om formatet må byttes."
+)
+
+
+async def get_global_format(token: str, format_name: str) -> dict:
+    """Get the global format with this name, or raise if there is none."""
+    competition_format = (
+        await CompetitionFormatAdapter().get_competition_format_by_name(
+            token, format_name
+        )
+    )
+    if not competition_format:
+        msg = f"Fant ikke formatet {format_name}."
+        raise Exception(msg)
+    return competition_format
+
+
+async def copy_format_to_event(token: str, event_id: str, format_name: str) -> None:
+    """Give the event its own copy of the global format with this name."""
+    competition_format = await get_global_format(token, format_name)
+    await EventsAdapter().set_event_format(token, event_id, competition_format)
+
+
+def is_result(time_event: dict) -> bool:
+    """Return True for passings; next-race templates are not results."""
+    return time_event["timing_point"] != "Template"
+
+
+async def get_format_change_status(token: str, event_id: str) -> dict:
+    """Tell what changing the event's format would affect.
+
+    has_results: time events other than next-race templates, or raceclass
+    results. The format may not be changed then.
+    has_raceplan: a raceplan, startlists or next-race templates, which are
+    deleted when the format is changed.
+    """
+    time_events = await TimeEventsAdapter().get_time_events_by_event_id(token, event_id)
+    has_results = any(is_result(t) for t in time_events) or bool(
+        await RaceclassResultsAdapter().get_all_raceclass_results(event_id)
+    )
+    raceplans = await RaceplansAdapter().get_all_raceplans(token, event_id)
+    startlists = await StartAdapter().get_all_starts_by_event(token, event_id)
+    return {
+        "has_results": has_results,
+        "has_raceplan": bool(raceplans or startlists or time_events),
+        "raceplans": raceplans,
+    }
+
+
+async def delete_next_race_templates(token: str, event_id: str) -> None:
+    """Delete the next-race templates; refuse if passings have come in.
+
+    The time events are read again here, so a passing recorded since the
+    check stops the change before anything is deleted.
+    """
+    time_events = await TimeEventsAdapter().get_time_events_by_event_id(token, event_id)
+    if any(is_result(t) for t in time_events):
+        raise Exception(RESULTS_REFUSAL)
+    for time_event in time_events:
+        await TimeEventsAdapter().delete_time_event(token, time_event["id"])
+
+
+async def change_event_format(
+    token: str, event_id: str, format_name: str, *, confirmed: bool
+) -> str:
+    """Give the event a copy of another format.
+
+    Refused once the event has results. With a raceplan or startlists, only
+    when the user has confirmed that they are deleted; they must then be
+    generated again.
+    """
+    # Get the new format first, so nothing is deleted if it is gone:
+    competition_format = await get_global_format(token, format_name)
+    status = await get_format_change_status(token, event_id)
+    if status["has_results"]:
+        raise Exception(RESULTS_REFUSAL)
+    informasjon = ""
+    if status["has_raceplan"]:
+        if not confirmed:
+            msg = (
+                "Bekreft at kjøreplan og startlister slettes for å bytte format. "
+                "De må lages på nytt etterpå."
+            )
+            raise Exception(msg)
+        await delete_next_race_templates(token, event_id)
+        await delete_start_lists(token, event_id)
+        if status["raceplans"]:
+            await RaceplansAdapter().delete_raceplans(token, event_id)
+        informasjon = " Kjøreplan og startlister er slettet og må lages på nytt."
+    await EventsAdapter().set_event_format(token, event_id, competition_format)
+    return f"Formatet er byttet til {format_name}.{informasjon}"
+
+
+async def delete_start_lists(token: str, event_id: str) -> str:
+    """Delete all start lists on event."""
+    startlists = await StartAdapter().get_all_starts_by_event(token, event_id)
+    i = 0
+    for startlist in startlists:
+        w_id = await StartAdapter().delete_start_list(token, startlist["id"])
+        logging.debug(f"Slettet startliste {startlist['id']} - resultat {w_id}")
+        i += 1
+    return f"Slettet {i} start lister."
+
+
+async def delete_time_events(token: str, event_id: str) -> str:
+    """Delete all time_events on event."""
+    # delete all existing Template time events
+    all_time_events = await TimeEventsAdapter().get_time_events_by_event_id(
+        token,
+        event_id,
+    )
+    i = 0
+    for time_event in all_time_events:
+        w_id = await TimeEventsAdapter().delete_time_event(token, time_event["id"])
+        logging.debug(f"Deleted time_event id {w_id}")
+        i += 1
+    return f"Slettet {i} time_events."

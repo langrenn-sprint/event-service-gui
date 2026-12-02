@@ -10,10 +10,8 @@
     <div align="right">
       <form action=/settings method=post>
         <nobr>
-          Tilbakestill: 
-          <input type="submit" name="default_individual_sprint_s2" value="  Standard sprint oppsett (Steinar v2) " class="btn btn-success">
-          <input type="submit" name="default_individual_sprint" value="  Sprint oppsett - alternativ (kompakt)  " class="btn btn-default">
-          <input type="submit" name="default_sprint_all_to_finals" value="  Sprint - alle til finale  " class="btn btn-default">
+          Legger til standardformatene som mangler. Formater som finnes blir ikke endret.
+          <input type="submit" name="load_standard" value="  Last inn standardformater  " class="btn btn-success">
         </nobr>
       </form>
     </div>
@@ -25,7 +23,21 @@
           </tr>
           <tr>
             <td id=headerblack>
-              Competition_format: <b>{{ c_format.name }}</b>
+              Format: <b>{{ c_format.name }}</b>
+              ({% if c_format.datatype == "interval_start" %}intervallstart{% elif c_format.datatype == "individual_sprint" %}sprint{% else %}{{ c_format.datatype }}{% endif %})
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <form action=/settings method=post style="display:inline">
+                <input type=hidden name=id value="{{ c_format.id }}">
+                <input type=text name=new_name value="" placeholder="Navn på kopien" required>
+                <input type="submit" name=copy value="  Kopier  " class="btn btn-default">
+              </form>
+              <form action=/settings method=post style="display:inline" onsubmit='return confirm({{ ("Slette formatet " ~ c_format.name ~ "? Arrangementer som har sin egen kopi av formatet blir ikke endret.") | tojson }});'>
+                <input type=hidden name=id value="{{ c_format.id }}">
+                <input type="submit" name=delete value="  Slett  " class="btn btn-warning">
+              </form>
             </td>
           </tr>
           <tr>
@@ -33,12 +45,13 @@
               <form action=/settings method=post>
                 <input type=hidden name=datatype value="{{ c_format.datatype }}">
                 <input type=hidden name=id value="{{ c_format.id }}">
-                <input type=hidden name=name value="{{ c_format.name }}">
                 <input type=hidden name=start_procedure value="{{ c_format.start_procedure }}">
                 <input type=hidden name=starting_order value="{{ c_format.starting_order }}">
                 <table>
                   <tr>
                     <td width=300>
+                      Navn:
+                      <input type=text class="form-control" name=name value="{{ c_format.name }}" required>
                       Startprosedyre: <b>{{ c_format.start_procedure }}</b><br><br>
                       Startrekkefølge: <b>{{ c_format.starting_order }}</b><br><br>
                       Deltakertak pr klasse:
@@ -61,9 +74,11 @@
                       <input type=text class="form-control" name=time_between_heats value="{{ c_format.time_between_heats }}" required>
                       Rangerte klasser - runder: 
                       <input type=text class="form-control" name=rounds_ranked_classes value="{{ c_format.rounds_ranked_classes }}" required>
+                      {% endif %}
                     </td>
                   </tr>
                 </table>
+              {% if c_format.datatype == "individual_sprint" %}
               <hr>
               {% if c_format.race_config_non_ranked %}
                 <details>
@@ -165,16 +180,11 @@
                     </table>
                   </td>
                 </tr>
-                <tr>
-                  <td></td>
-                  <td>
-                    <input type="submit" name=update value="  Lagre  " class="btn btn-default">
-                  </td>
-                </tr>
               </table>
+              </details>
+              {% endif %}
+              <input type="submit" name=update value="  Lagre  " class="btn btn-default">
             </form>
-            </details>
-          {% endif %}
           </td>
         </tr>
       {% endfor %}

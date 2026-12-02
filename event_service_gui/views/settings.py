@@ -2,6 +2,7 @@
 
 import json
 import logging
+from typing import Any
 
 import aiohttp_jinja2
 from aiohttp import web
@@ -10,10 +11,10 @@ from event_service_gui.adapters import CompetitionFormatAdapter
 
 from .utils import (
     check_login,
-    create_default_competition_format,
     error_message,
     get_event,
     get_qualification_text,
+    load_standard_competition_formats,
     raise_error,
 )
 
@@ -80,94 +81,80 @@ class Settings(web.View):
         try:
             form = await self.request.post()
             logging.debug(f"Form {form}")
-            request_body = {}
-
-            # Create default settings
-            if (
-                "default_individual_sprint" in form
-                or "default_sprint_all_to_finals" in form
-                or "default_individual_sprint_s2" in form
-            ):
-                # delete all old information
-                competition_formats = (
-                    await CompetitionFormatAdapter().get_competition_formats(
-                        user["token"]
-                    )
+            adapter = CompetitionFormatAdapter()
+            if "load_standard" in form:
+                informasjon = await load_standard_competition_formats(user["token"])
+            elif "copy" in form:
+                informasjon = await copy_competition_format(
+                    user["token"], str(form["id"]), str(form["new_name"])
                 )
-                for c_format in competition_formats:
-                    informasjon = (
-                        await CompetitionFormatAdapter().delete_competition_format(
-                            user["token"], c_format["id"]
-                        )
-                    )
-                # create new - for individual_sprint and interval_start
-                for c_format in form:
-                    informasjon += await create_default_competition_format(
-                        user["token"], c_format
-                    )
-                informasjon += await create_default_competition_format(
-                    user["token"], "default_interval_start"
+            elif "delete" in form:
+                informasjon = await adapter.delete_competition_format(
+                    user["token"], str(form["id"])
                 )
             elif "update" in form:
-                if form["datatype"] == "individual_sprint":
-                    rounds_ranked_classes = str(form["rounds_ranked_classes"]).replace(
-                        "'", '"'
-                    )
-                    rounds_non_ranked_classes = str(
-                        form["rounds_non_ranked_classes"]
-                    ).replace("'", '"')
-                    request_body = {
-                        "id": str(form["id"]),
-                        "name": str(form["name"]),
-                        "starting_order": str(form["starting_order"]),
-                        "start_procedure": str(form["start_procedure"]),
-                        "datatype": str(form["datatype"]),
-                        "time_between_groups": str(form["time_between_groups"]),
-                        "time_between_rounds": str(form["time_between_rounds"]),
-                        "time_between_heats": str(form["time_between_heats"]),
-                        "max_no_of_contestants_in_raceclass": int(
-                            str(form["max_no_of_contestants_in_raceclass"])
-                        ),
-                        "max_no_of_contestants_in_race": int(
-                            str(form["max_no_of_contestants_in_race"])
-                        ),
-                        "rounds_ranked_classes": json.loads(rounds_ranked_classes),
-                        "rounds_non_ranked_classes": json.loads(
-                            rounds_non_ranked_classes
-                        ),
-                        "race_config_ranked": get_config_from_form(
-                            dict(form), "ranked"
-                        ),
-                        "race_config_non_ranked": get_config_from_form(
-                            dict(form), "non_ranked"
-                        ),
-                    }
-                elif form["datatype"] == "interval_start":
-                    request_body = {
-                        "id": str(form["id"]),
-                        "name": str(form["name"]),
-                        "starting_order": str(form["starting_order"]),
-                        "start_procedure": str(form["start_procedure"]),
-                        "time_between_groups": str(form["time_between_groups"]),
-                        "intervals": str(form["intervals"]),
-                        "max_no_of_contestants_in_raceclass": int(
-                            str(form["max_no_of_contestants_in_raceclass"])
-                        ),
-                        "max_no_of_contestants_in_race": int(
-                            str(form["max_no_of_contestants_in_race"])
-                        ),
-                        "datatype": str(form["datatype"]),
-                    }
-                logging.info(request_body["race_config_ranked"])
-                informasjon = (
-                    await CompetitionFormatAdapter().update_competition_format(
-                        user["token"], request_body
-                    )
+                informasjon = await adapter.update_competition_format(
+                    user["token"], format_from_form(form)
                 )
         except Exception as e:
             informasjon = error_message(self, e)
 
         raise web.HTTPSeeOther(location=f"/settings?informasjon={informasjon}")
+
+
+async def copy_competition_format(token: str, format_id: str, new_name: str) -> str:
+    """Create a copy of a competition format under a new name."""
+    new_name = new_name.strip()
+    if not new_name:
+        msg = "Kopien må ha et navn."
+        raise Exception(msg)
+    competition_formats = await CompetitionFormatAdapter().get_competition_formats(
+        token
+    )
+    for c_format in competition_formats:
+        if c_format["id"] == format_id:
+            new_format = {k: v for k, v in c_format.items() if k != "id"}
+            new_format["name"] = new_name
+            await CompetitionFormatAdapter().create_competition_format(
+                token, new_format
+            )
+            return f"Kopierte {c_format['name']} til {new_name}."
+    msg = "Fant ikke formatet som skulle kopieres."
+    raise Exception(msg)
+
+
+def format_from_form(form: Any) -> dict:
+    """Return the competition format edited in the form on the settings page."""
+    request_body = {
+        "id": str(form["id"]),
+        "name": str(form["name"]).strip(),
+        "datatype": str(form["datatype"]),
+        "starting_order": str(form["starting_order"]),
+        "start_procedure": str(form["start_procedure"]),
+        "time_between_groups": str(form["time_between_groups"]),
+        "max_no_of_contestants_in_raceclass": int(
+            str(form["max_no_of_contestants_in_raceclass"])
+        ),
+        "max_no_of_contestants_in_race": int(
+            str(form["max_no_of_contestants_in_race"])
+        ),
+    }
+    if form["datatype"] == "interval_start":
+        request_body["intervals"] = str(form["intervals"])
+    elif form["datatype"] == "individual_sprint":
+        request_body |= {
+            "time_between_rounds": str(form["time_between_rounds"]),
+            "time_between_heats": str(form["time_between_heats"]),
+            "rounds_ranked_classes": json.loads(
+                str(form["rounds_ranked_classes"]).replace("'", '"')
+            ),
+            "rounds_non_ranked_classes": json.loads(
+                str(form["rounds_non_ranked_classes"]).replace("'", '"')
+            ),
+            "race_config_ranked": get_config_from_form(dict(form), "ranked"),
+            "race_config_non_ranked": get_config_from_form(dict(form), "non_ranked"),
+        }
+    return request_body
 
 
 def get_config_from_form(form: dict, rank_type: str) -> list:
