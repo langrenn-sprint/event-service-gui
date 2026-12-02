@@ -138,7 +138,7 @@ async def test_change_with_raceplan_needs_confirmation(
 
 @pytest.mark.integration
 async def test_change_with_raceplan_confirmed(backend: FakeBackend) -> None:
-    """Templates, startlists and raceplans are deleted before the copy."""
+    """The copy is stored first, then templates, startlists and raceplans go."""
     backend.time_events = [TEMPLATE]
     backend.startlists = [{"id": "sl1"}]
     backend.raceplans = [{"id": "rp1"}]
@@ -148,10 +148,10 @@ async def test_change_with_raceplan_confirmed(backend: FakeBackend) -> None:
     )
 
     assert backend.calls == [
+        "copy Sprint kompakt",
         "delete time event t1",
         "delete startlist sl1",
         "delete raceplans",
-        "copy Sprint kompakt",
     ]
     assert "må lages på nytt" in informasjon
 
@@ -190,25 +190,45 @@ async def test_change_with_startlists_but_no_raceplan(backend: FakeBackend) -> N
     """Raceplans are deleted only if there is one (deleting none failed)."""
     backend.startlists = [{"id": "sl1"}]
     await change_event_format("t", EVENT_ID, "Sprint kompakt", confirmed=True)
-    assert backend.calls == ["delete startlist sl1", "copy Sprint kompakt"]
+    assert backend.calls == ["copy Sprint kompakt", "delete startlist sl1"]
 
 
 @pytest.mark.integration
-async def test_passing_after_check_stops_the_change(
+async def test_passing_recorded_meanwhile_is_kept(
     backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A passing recorded after the check is not deleted, and stops the change."""
-    reads = iter([[TEMPLATE], [TEMPLATE, FINISH]])
+    """Only the templates found in the check are deleted, never a passing."""
+    backend.time_events = [TEMPLATE]
+    store = EventsAdapter.set_event_format
 
-    async def get_time_events(self, token, event_id):  # noqa: ANN001, ANN202
-        return next(reads)
+    async def set_event_format(self, token, event_id, competition_format):  # noqa: ANN001, ANN202
+        backend.time_events.append(FINISH)  # recorded while the change runs
+        await store(self, token, event_id, competition_format)
 
-    monkeypatch.setattr(
-        TimeEventsAdapter, "get_time_events_by_event_id", get_time_events
-    )
-    with pytest.raises(Exception, match="har resultater"):
+    monkeypatch.setattr(EventsAdapter, "set_event_format", set_event_format)
+    await change_event_format("t", EVENT_ID, "Sprint kompakt", confirmed=True)
+    assert backend.calls == ["copy Sprint kompakt", "delete time event t1"]
+    assert backend.time_events == [FINISH]
+
+
+@pytest.mark.integration
+async def test_rejected_format_deletes_nothing(
+    backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If event-service rejects the format (e.g. an invalid time), the
+    raceplan, startlists and templates are kept."""
+    backend.time_events = [TEMPLATE]
+    backend.startlists = [{"id": "sl1"}]
+    backend.raceplans = [{"id": "rp1"}]
+
+    async def set_event_format(self, token, event_id, competition_format):  # noqa: ANN001, ANN202
+        raise web.HTTPBadRequest(reason="Error - 422: invalid time_between_heats.")
+
+    monkeypatch.setattr(EventsAdapter, "set_event_format", set_event_format)
+    with pytest.raises(web.HTTPBadRequest):
         await change_event_format("t", EVENT_ID, "Sprint kompakt", confirmed=True)
     assert backend.calls == []
+    assert backend.time_events == [TEMPLATE]
 
 
 # --- The events page --------------------------------------------------------------
@@ -277,7 +297,7 @@ async def test_change_format_on_events_page(
     query = URL(resp.headers["Location"]).query
     assert query["event_id"] == EVENT_ID
     assert query["informasjon"].startswith("Formatet er byttet til Sprint kompakt.")
-    assert backend.calls == ["delete raceplans", "copy Sprint kompakt"]
+    assert backend.calls == ["copy Sprint kompakt", "delete raceplans"]
 
 
 def kompakt() -> dict:
@@ -423,6 +443,7 @@ async def test_edit_event_format(
     query = URL(resp.headers["Location"]).query
     assert query["informasjon"] == "Formatet for arrangementet er lagret."
     assert backend.calls == ["copy Sprint kompakt"]
+    assert backend.event_format is not None
     assert backend.event_format["time_between_heats"] == "00:09:00"
     assert "based_on" not in backend.event_format
     assert backend.event_format["race_config_ranked"] == kompakt()["race_config_ranked"]
@@ -453,6 +474,7 @@ async def test_edit_event_format_without_own_copy(
     """An older event gets its own copy, based on the format with its name."""
     events_page["copy"] = {}
     await admin.post("/events", data=edit_form(kompakt()), allow_redirects=False)
+    assert backend.event_format is not None
     assert backend.event_format["based_on"] == "Sprint kompakt"
 
 
@@ -550,3 +572,23 @@ async def test_settings_delete_confirmation_escapes_the_name(
     assert handler.startswith('return confirm("Slette formatet Sprint \\u0027);')
     assert "<b>" not in handler
     assert handler.endswith('");')
+
+
+@pytest.mark.integration
+async def test_ranked_configs_shown_without_non_ranked(
+    admin: _TestClient, events_page: dict, backend: FakeBackend
+) -> None:
+    """The ranked configs don't depend on the non-ranked ones, and the format
+    can be saved with no non-ranked configs."""
+    events_page["copy"]["race_config_non_ranked"] = []
+    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
+    assert "name=ranked_new_max_no_of_contestants" in html
+    assert "name=ranked_1_max_no_of_contestants" in html
+
+    data = edit_form(events_page["copy"])
+    del data["non_ranked_new_max_no_of_contestants"]  # as if the row were missing
+    resp = await admin.post("/events", data=data, allow_redirects=False)
+    query = URL(resp.headers["Location"]).query
+    assert query["informasjon"] == "Formatet for arrangementet er lagret."
+    assert backend.event_format is not None
+    assert backend.event_format["race_config_non_ranked"] == []

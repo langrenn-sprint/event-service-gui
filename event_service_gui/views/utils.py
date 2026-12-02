@@ -1190,20 +1190,8 @@ async def get_format_change_status(token: str, event_id: str) -> dict:
         "has_results": has_results,
         "has_raceplan": bool(raceplans or startlists or time_events),
         "raceplans": raceplans,
+        "templates": [t for t in time_events if not is_result(t)],
     }
-
-
-async def delete_next_race_templates(token: str, event_id: str) -> None:
-    """Delete the next-race templates; refuse if passings have come in.
-
-    The time events are read again here, so a passing recorded since the
-    check stops the change before anything is deleted.
-    """
-    time_events = await TimeEventsAdapter().get_time_events_by_event_id(token, event_id)
-    if any(is_result(t) for t in time_events):
-        raise Exception(RESULTS_REFUSAL)
-    for time_event in time_events:
-        await TimeEventsAdapter().delete_time_event(token, time_event["id"])
 
 
 async def apply_event_format(
@@ -1214,25 +1202,29 @@ async def apply_event_format(
     Refused once the event has results. With a raceplan, startlists or
     next-race templates, only when the user has confirmed that they are
     deleted; they must then be generated again. Returns a note for the user.
+
+    The format is stored first, so if event-service rejects it (e.g. an
+    invalid time), nothing has been deleted. Then only the next-race
+    templates found in the check are deleted, never a passing recorded since.
     """
     status = await get_format_change_status(token, event_id)
     if status["has_results"]:
         raise Exception(RESULTS_REFUSAL)
-    informasjon = ""
-    if status["has_raceplan"]:
-        if not confirmed:
-            msg = (
-                "Bekreft at kjøreplan og startlister slettes for å endre formatet. "
-                "De må lages på nytt etterpå."
-            )
-            raise Exception(msg)
-        await delete_next_race_templates(token, event_id)
-        await delete_start_lists(token, event_id)
-        if status["raceplans"]:
-            await RaceplansAdapter().delete_raceplans(token, event_id)
-        informasjon = " Kjøreplan og startlister er slettet og må lages på nytt."
+    if status["has_raceplan"] and not confirmed:
+        msg = (
+            "Bekreft at kjøreplan og startlister slettes for å endre formatet. "
+            "De må lages på nytt etterpå."
+        )
+        raise Exception(msg)
     await EventsAdapter().set_event_format(token, event_id, competition_format)
-    return informasjon
+    if not status["has_raceplan"]:
+        return ""
+    for template in status["templates"]:
+        await TimeEventsAdapter().delete_time_event(token, template["id"])
+    await delete_start_lists(token, event_id)
+    if status["raceplans"]:
+        await RaceplansAdapter().delete_raceplans(token, event_id)
+    return " Kjøreplan og startlister er slettet og må lages på nytt."
 
 
 async def change_event_format(
@@ -1413,7 +1405,7 @@ def get_config_from_form(form: dict, rank_type: str) -> list:
                     "from_to": json.loads(from_to),
                 }
                 race_settings.append(new_set)
-    if form[f"{rank_type}_new_max_no_of_contestants"]:
+    if form.get(f"{rank_type}_new_max_no_of_contestants"):
         rounds = form[f"{rank_type}_new_rounds"].replace("'", '"')
         no_of_heats = form[f"{rank_type}_new_no_of_heats"].replace("'", '"')
         from_to = form[f"{rank_type}_new_from_to"].replace("'", '"')
