@@ -283,14 +283,21 @@ async def check_login_open(self) -> dict:
     return user
 
 
-async def create_default_competition_format(token: str, format_name: str) -> str:
-    """Create default competition formats."""
-    request_body = CompetitionFormatAdapter().get_default_competition_format(
-        format_name
-    )
-    return await CompetitionFormatAdapter().create_competition_format(
-        token, request_body
-    )
+async def load_standard_competition_formats(token: str) -> str:
+    """Create the standard competition formats whose names don't exist yet.
+
+    Existing formats are left as they are, also when they have been edited.
+    """
+    adapter = CompetitionFormatAdapter()
+    existing = {c["name"] for c in await adapter.get_competition_formats(token)}
+    created = []
+    for standard_format in adapter.get_standard_competition_formats():
+        if standard_format["name"] not in existing:
+            await adapter.create_competition_format(token, standard_format)
+            created.append(standard_format["name"])
+    if not created:
+        return "Alle standardformatene finnes allerede."
+    return f"Lastet inn standardformat: {', '.join(created)}."
 
 
 def get_display_style(start_time: str, event: dict) -> str:

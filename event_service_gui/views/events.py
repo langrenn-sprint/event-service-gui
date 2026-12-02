@@ -9,9 +9,9 @@ from event_service_gui.adapters import CompetitionFormatAdapter, EventsAdapter
 
 from .utils import (
     check_login,
-    create_default_competition_format,
     error_message,
     get_event,
+    load_standard_competition_formats,
     raise_error,
 )
 
@@ -137,12 +137,12 @@ class Events(web.View):
 
 
 async def get_competition_formats(token: str) -> list:
-    """Get valid competation formats. Created default if none exist."""
+    """Get the competition formats. Load the standard formats if none exist."""
     competition_formats = await CompetitionFormatAdapter().get_competition_formats(
         token
     )
     if len(competition_formats) == 0:
-        await create_default_competition_format(token, "default_individual_sprint")
+        await load_standard_competition_formats(token)
         competition_formats = await CompetitionFormatAdapter().get_competition_formats(
             token
         )
