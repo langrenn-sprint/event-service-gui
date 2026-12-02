@@ -8,7 +8,9 @@ from aiohttp import web
 from event_service_gui.adapters import CompetitionFormatAdapter, EventsAdapter
 
 from .utils import (
+    change_event_format,
     check_login,
+    copy_format_to_event,
     error_message,
     get_event,
     load_standard_competition_formats,
@@ -95,6 +97,10 @@ class Events(web.View):
                 event_id = await EventsAdapter().create_event(
                     user["token"], request_body
                 )
+                # The event gets its own copy of the format:
+                await copy_format_to_event(
+                    user["token"], event_id, str(form["competition_format"])
+                )
                 informasjon = "Arrangementet er opprettet."
                 action = "next_contestants"
                 info = f"action={action}&informasjon={informasjon}"
@@ -107,21 +113,25 @@ class Events(web.View):
                     "date_of_event": form["date_of_event"],
                     "time_of_event": form["time_of_event"],
                     "timezone": form["timezone"],
+                    # Changed only with "Bytt format", which copies the format:
                     "competition_format": form["competition_format"],
                     "organiser": form["organiser"],
                     "webpage": form["webpage"],
                     "information": form["information"],
-                    "time_between_heats": form["time_between_heats"],
-                    "time_between_rounds": form["time_between_rounds"],
-                    "max_no_of_contestants_in_race": form[
-                        "max_no_of_contestants_in_race"
-                    ],
                     "id": event_id,
                 }
                 await EventsAdapter().update_event(
                     user["token"], event_id, request_body
                 )
                 informasjon = "Arrangementinformasjonen er oppdatert."
+            elif "change_format" in form:
+                event_id = str(form["event_id"])
+                informasjon = await change_event_format(
+                    user["token"],
+                    event_id,
+                    str(form["new_competition_format"]),
+                    confirmed="confirm_delete_raceplan" in form,
+                )
             elif "delete" in form:
                 event_id = str(form["event_id"])
                 await EventsAdapter().delete_event(user["token"], event_id)
