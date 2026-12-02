@@ -172,9 +172,40 @@ async def test_change_with_results_is_refused(backend: FakeBackend, has: dict) -
 
 @pytest.mark.integration
 async def test_change_to_unknown_format(backend: FakeBackend) -> None:
+    """The format is looked up first, so nothing is deleted if it is gone."""
+    backend.time_events = [TEMPLATE]
+    backend.startlists = [{"id": "sl1"}]
+    backend.raceplans = [{"id": "rp1"}]
     with pytest.raises(Exception, match="Fant ikke formatet"):
         await change_event_format("t", EVENT_ID, "Borte", confirmed=True)
+    assert backend.calls == []
     assert backend.event_format is None
+
+
+@pytest.mark.integration
+async def test_change_with_startlists_but_no_raceplan(backend: FakeBackend) -> None:
+    """Raceplans are deleted only if there is one (deleting none failed)."""
+    backend.startlists = [{"id": "sl1"}]
+    await change_event_format("t", EVENT_ID, "Sprint kompakt", confirmed=True)
+    assert backend.calls == ["delete startlist sl1", "copy Sprint kompakt"]
+
+
+@pytest.mark.integration
+async def test_passing_after_check_stops_the_change(
+    backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A passing recorded after the check is not deleted, and stops the change."""
+    reads = iter([[TEMPLATE], [TEMPLATE, FINISH]])
+
+    async def get_time_events(self, token, event_id):  # noqa: ANN001, ANN202
+        return next(reads)
+
+    monkeypatch.setattr(
+        TimeEventsAdapter, "get_time_events_by_event_id", get_time_events
+    )
+    with pytest.raises(Exception, match="har resultater"):
+        await change_event_format("t", EVENT_ID, "Sprint kompakt", confirmed=True)
+    assert backend.calls == []
 
 
 # --- The events page --------------------------------------------------------------
@@ -278,8 +309,67 @@ async def test_events_page_shows_format_change(
     resp = await admin.get(f"/events?event_id={EVENT_ID}")
     assert resp.status == 200  # noqa: PLR2004
     html = await resp.text()
-    assert 'name=competition_format value="Sprint kompakt"' in html
-    assert 'type=text class="form-control" name=competition_format' not in html
+    assert "<b>Sprint kompakt</b>" in html
+    assert "name=competition_format" not in html  # the update keeps the name
     assert 'name=change_format value="  Bytt format  "' in html
     assert '<option value="Sprint kompakt" selected>' in html
     assert '<option value="Interval Start" >' in html
+
+
+@pytest.mark.integration
+async def test_update_event_keeps_the_format_name(
+    admin: _TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stale or edited form can't change the format name past the guard."""
+    updates = []
+
+    async def get_event(self, token, event_id):  # noqa: ANN001, ANN202
+        return {"id": EVENT_ID, "competition_format": "Sprint kompakt"}
+
+    async def update_event(self, token, event_id, request_body):  # noqa: ANN001, ANN202
+        updates.append(request_body)
+        return "204"
+
+    monkeypatch.setattr(EventsAdapter, "get_event", get_event)
+    monkeypatch.setattr(EventsAdapter, "update_event", update_event)
+    resp = await admin.post(
+        "/events",
+        data={
+            "update": "1",
+            "event_id": EVENT_ID,
+            "name": "Test",
+            "date_of_event": "2026-12-02",
+            "time_of_event": "09:00:00",
+            "timezone": "Europe/Oslo",
+            "competition_format": "Interval Start",
+            "organiser": "",
+            "webpage": "",
+            "information": "",
+        },
+        allow_redirects=False,
+    )
+    assert resp.status == web.HTTPSeeOther.status_code
+    assert updates[0]["competition_format"] == "Sprint kompakt"
+
+
+@pytest.mark.integration
+async def test_settings_delete_confirmation_escapes_the_name(
+    admin: _TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A format name is text in the confirm dialog, never code."""
+    name = """Sprint '); alert(1); //" <b>"""
+
+    async def get_competition_formats(self, token):  # noqa: ANN001, ANN202
+        return [{"id": "f1", "name": name, "datatype": "interval_start"}]
+
+    monkeypatch.setattr(
+        CompetitionFormatAdapter, "get_competition_formats", get_competition_formats
+    )
+    resp = await admin.get("/settings")
+    assert resp.status == 200  # noqa: PLR2004
+    html = await resp.text()
+    start = html.index("onsubmit='") + len("onsubmit='")
+    handler = html[start : html.index("'", start)]
+    assert handler.startswith('return confirm("Slette formatet Sprint \\u0027);')
+    assert "<b>" not in handler
+    assert handler.endswith('");')

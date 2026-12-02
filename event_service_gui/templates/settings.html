@@ -34,7 +34,7 @@
                 <input type=text name=new_name value="" placeholder="Navn på kopien" required>
                 <input type="submit" name=copy value="  Kopier  " class="btn btn-default">
               </form>
-              <form action=/settings method=post style="display:inline" onsubmit="return confirm('Slette formatet {{ c_format.name }}? Arrangementer som har sin egen kopi av formatet blir ikke endret.');">
+              <form action=/settings method=post style="display:inline" onsubmit='return confirm({{ ("Slette formatet " ~ c_format.name ~ "? Arrangementer som har sin egen kopi av formatet blir ikke endret.") | tojson }});'>
                 <input type=hidden name=id value="{{ c_format.id }}">
                 <input type="submit" name=delete value="  Slett  " class="btn btn-warning">
               </form>

@@ -113,8 +113,11 @@ class Events(web.View):
                     "date_of_event": form["date_of_event"],
                     "time_of_event": form["time_of_event"],
                     "timezone": form["timezone"],
-                    # Changed only with "Bytt format", which copies the format:
-                    "competition_format": form["competition_format"],
+                    # Changed only with "Bytt format", which copies the format
+                    # and checks results; keep the name the event has now:
+                    "competition_format": (
+                        await EventsAdapter().get_event(user["token"], event_id)
+                    ).get("competition_format"),
                     "organiser": form["organiser"],
                     "webpage": form["webpage"],
                     "information": form["information"],
