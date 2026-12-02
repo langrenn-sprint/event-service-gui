@@ -4,7 +4,7 @@ import datetime as dt
 import json
 import logging
 import re
-from typing import NoReturn
+from typing import Any, NoReturn
 from urllib.parse import urlencode, urlsplit
 
 from aiohttp import hdrs, web
@@ -1156,10 +1156,15 @@ async def get_global_format(token: str, format_name: str) -> dict:
     return competition_format
 
 
+def copy_of(template: dict) -> dict:
+    """Return the event's copy of a template, recording where it came from."""
+    return {**template, "based_on": template["name"]}
+
+
 async def copy_format_to_event(token: str, event_id: str, format_name: str) -> None:
     """Give the event its own copy of the global format with this name."""
-    competition_format = await get_global_format(token, format_name)
-    await EventsAdapter().set_event_format(token, event_id, competition_format)
+    template = await get_global_format(token, format_name)
+    await EventsAdapter().set_event_format(token, event_id, copy_of(template))
 
 
 def is_result(time_event: dict) -> bool:
@@ -1201,17 +1206,15 @@ async def delete_next_race_templates(token: str, event_id: str) -> None:
         await TimeEventsAdapter().delete_time_event(token, time_event["id"])
 
 
-async def change_event_format(
-    token: str, event_id: str, format_name: str, *, confirmed: bool
+async def apply_event_format(
+    token: str, event_id: str, competition_format: dict, *, confirmed: bool
 ) -> str:
-    """Give the event a copy of another format.
+    """Store the event's format, guarded; used to change and to edit it.
 
-    Refused once the event has results. With a raceplan or startlists, only
-    when the user has confirmed that they are deleted; they must then be
-    generated again.
+    Refused once the event has results. With a raceplan, startlists or
+    next-race templates, only when the user has confirmed that they are
+    deleted; they must then be generated again. Returns a note for the user.
     """
-    # Get the new format first, so nothing is deleted if it is gone:
-    competition_format = await get_global_format(token, format_name)
     status = await get_format_change_status(token, event_id)
     if status["has_results"]:
         raise Exception(RESULTS_REFUSAL)
@@ -1219,7 +1222,7 @@ async def change_event_format(
     if status["has_raceplan"]:
         if not confirmed:
             msg = (
-                "Bekreft at kjøreplan og startlister slettes for å bytte format. "
+                "Bekreft at kjøreplan og startlister slettes for å endre formatet. "
                 "De må lages på nytt etterpå."
             )
             raise Exception(msg)
@@ -1229,7 +1232,86 @@ async def change_event_format(
             await RaceplansAdapter().delete_raceplans(token, event_id)
         informasjon = " Kjøreplan og startlister er slettet og må lages på nytt."
     await EventsAdapter().set_event_format(token, event_id, competition_format)
+    return informasjon
+
+
+async def change_event_format(
+    token: str, event_id: str, format_name: str, *, confirmed: bool
+) -> str:
+    """Give the event a copy of another format (guarded)."""
+    # Get the new format first, so nothing is deleted if it is gone:
+    template = await get_global_format(token, format_name)
+    informasjon = await apply_event_format(
+        token, event_id, copy_of(template), confirmed=confirmed
+    )
     return f"Formatet er byttet til {format_name}.{informasjon}"
+
+
+async def edit_event_format(
+    token: str, event_id: str, edited_format: dict, *, confirmed: bool
+) -> str:
+    """Save the edited copy of the event's format (guarded).
+
+    For an event with its own copy, based_on is left out, so event-service
+    keeps where the copy came from. An older event without a copy uses the
+    global format with its name; editing it gives the event its own copy,
+    based on that format.
+    """
+    edited_format = {k: v for k, v in edited_format.items() if k != "based_on"}
+    if not await EventsAdapter().get_event_format(token, event_id):
+        edited_format["based_on"] = edited_format["name"]
+    informasjon = await apply_event_format(
+        token, event_id, edited_format, confirmed=confirmed
+    )
+    return f"Formatet for arrangementet er lagret.{informasjon}"
+
+
+async def save_event_format_as_template(token: str, event: dict, new_name: str) -> str:
+    """Create a new template from the event's format; never overwrite one."""
+    new_name = new_name.strip()
+    if not new_name:
+        msg = "Malen må ha et navn."
+        raise Exception(msg)
+    adapter = CompetitionFormatAdapter()
+    if any(c["name"] == new_name for c in await adapter.get_competition_formats(token)):
+        msg = f"Navnet {new_name} er i bruk. Velg et annet navn på malen."
+        raise Exception(msg)
+    event_format = await EventsAdapter().get_competition_format(token, event)
+    if not event_format:
+        msg = "Arrangementet har ikke noe format å lagre som mal."
+        raise Exception(msg)
+    template = {k: v for k, v in event_format.items() if k not in {"id", "based_on"}}
+    template["name"] = new_name
+    await adapter.create_competition_format(token, template)
+    return f"Formatet er lagret som ny mal: {new_name}."
+
+
+# Fields that tell a copy from its template; the rest are the settings:
+NOT_SETTINGS = {"id", "name", "based_on"}
+
+
+async def get_format_origin(token: str, event_format: dict) -> dict:
+    """Tell which template the event's copy came from, and if it was changed.
+
+    changed is None when it can't be told: the copy is from before based_on
+    was stored, or the template has been renamed or deleted since.
+    """
+    based_on = event_format.get("based_on")
+    if not based_on:
+        return {"based_on": None, "changed": None}
+    template = await CompetitionFormatAdapter().get_competition_format_by_name(
+        token, based_on
+    )
+    if not template:
+        return {"based_on": based_on, "changed": None}
+
+    def settings(c_format: dict) -> dict:
+        return {k: v for k, v in c_format.items() if k not in NOT_SETTINGS}
+
+    return {
+        "based_on": based_on,
+        "changed": settings(event_format) != settings(template),
+    }
 
 
 async def delete_start_lists(token: str, event_id: str) -> str:
@@ -1256,3 +1338,92 @@ async def delete_time_events(token: str, event_id: str) -> str:
         logging.debug(f"Deleted time_event id {w_id}")
         i += 1
     return f"Slettet {i} time_events."
+
+
+def add_qualification_texts(c_format: dict) -> None:
+    """Describe who goes on to the next round in each ranked race config."""
+    if c_format.get("datatype") != "individual_sprint":
+        return
+    for race_config in c_format["race_config_ranked"]:
+        try:
+            from_to = race_config["from_to"]
+            next_race_q = {"round": "Q", "rule": from_to["Q"]["A"]}
+            race_config["next_race_desc"] = f"Q: {get_qualification_text(next_race_q)}"
+            next_race_sa = {"round": "SA", "rule": from_to["S"]["A"]}
+            race_config["next_race_desc"] += (
+                f" -- SA: {get_qualification_text(next_race_sa)}"
+            )
+            next_race_sc = {"round": "SC", "rule": from_to["S"]["C"]}
+            race_config["next_race_desc"] += (
+                f" -- SC: {get_qualification_text(next_race_sc)}"
+            )
+        except Exception as e:
+            logging.debug(e)
+
+
+def format_from_form(form: Any) -> dict:
+    """Return the competition format edited in the form on the settings page."""
+    request_body = {
+        "id": str(form["id"]),
+        "name": str(form["name"]).strip(),
+        "datatype": str(form["datatype"]),
+        "starting_order": str(form["starting_order"]),
+        "start_procedure": str(form["start_procedure"]),
+        "time_between_groups": str(form["time_between_groups"]),
+        "max_no_of_contestants_in_raceclass": int(
+            str(form["max_no_of_contestants_in_raceclass"])
+        ),
+        "max_no_of_contestants_in_race": int(
+            str(form["max_no_of_contestants_in_race"])
+        ),
+    }
+    if form["datatype"] == "interval_start":
+        request_body["intervals"] = str(form["intervals"])
+    elif form["datatype"] == "individual_sprint":
+        request_body |= {
+            "time_between_rounds": str(form["time_between_rounds"]),
+            "time_between_heats": str(form["time_between_heats"]),
+            "rounds_ranked_classes": json.loads(
+                str(form["rounds_ranked_classes"]).replace("'", '"')
+            ),
+            "rounds_non_ranked_classes": json.loads(
+                str(form["rounds_non_ranked_classes"]).replace("'", '"')
+            ),
+            "race_config_ranked": get_config_from_form(dict(form), "ranked"),
+            "race_config_non_ranked": get_config_from_form(dict(form), "non_ranked"),
+        }
+    return request_body
+
+
+def get_config_from_form(form: dict, rank_type: str) -> list:
+    """Get settings for sprint race-config set-up."""
+    race_settings = []
+    for i in range(50):
+        if f"{rank_type}_{i}_max_no_of_contestants" in form:
+            if form[f"{rank_type}_{i}_max_no_of_contestants"]:
+                rounds = form[f"{rank_type}_{i}_rounds"].replace("'", '"')
+                no_of_heats = form[f"{rank_type}_{i}_no_of_heats"].replace("'", '"')
+                from_to = form[f"{rank_type}_{i}_from_to"].replace("'", '"')
+                new_set = {
+                    "max_no_of_contestants": int(
+                        form[f"{rank_type}_{i}_max_no_of_contestants"]
+                    ),
+                    "rounds": json.loads(rounds),
+                    "no_of_heats": json.loads(no_of_heats),
+                    "from_to": json.loads(from_to),
+                }
+                race_settings.append(new_set)
+    if form[f"{rank_type}_new_max_no_of_contestants"]:
+        rounds = form[f"{rank_type}_new_rounds"].replace("'", '"')
+        no_of_heats = form[f"{rank_type}_new_no_of_heats"].replace("'", '"')
+        from_to = form[f"{rank_type}_new_from_to"].replace("'", '"')
+        new_set = {
+            "max_no_of_contestants": int(
+                form[f"{rank_type}_new_max_no_of_contestants"]
+            ),
+            "rounds": json.loads(rounds),
+            "no_of_heats": json.loads(no_of_heats),
+            "from_to": json.loads(from_to),
+        }
+        race_settings.append(new_set)
+    return race_settings
