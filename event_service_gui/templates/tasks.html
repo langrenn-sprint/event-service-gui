@@ -323,7 +323,7 @@
       {% endif %}
       <td>Ikke lov å endre deltakere</td>
     </tr>
-    {% if event.competition_format == "Individual Sprint" %}
+    {% if event.datatype == "individual_sprint" %}
     <tr>
       <td>6b. Videre oppsett: Opprett (<a id="mySeeControl" href="control?event_id={{ event_id }}&amp;action=Template">se/endre</a>)</td>
       <td>

@@ -32,7 +32,8 @@ __all__ = ["photo_service"]  # the fixture is used by the tests below
 EVENT = {
     "id": EVENT_ID,
     "name": "Test",
-    "competition_format": "Individual Sprint",
+    "competition_format": "Sprint kompakt",
+    "datatype": "individual_sprint",
     "date_of_event": "2026-11-06",
     "time_of_event": "12:00:00",
     "timezone": "Europe/Oslo",

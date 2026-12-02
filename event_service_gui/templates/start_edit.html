@@ -20,7 +20,7 @@
       <table>
         {% for raceclass in raceclasses %}
           <tr>
-            {% if event.competition_format != "Interval Start" %}
+            {% if event.datatype != "interval_start" %}
               <td id="black"><nobr><a href=start_edit?event_id={{ event_id }}&klasse={{ raceclass.name }}&action={{ action }}>{{ raceclass.name }}</a></nobr></td>
               {% if raceclass.ranking %}
                 <td><nobr><a href=start_edit?event_id={{ event_id }}&klasse={{ raceclass.name }}&action={{ action }}&runde=Q>Kvart</a></nobr></td>
@@ -65,7 +65,7 @@
           <td colspan=3><b>{{ race.start_time[-8:] }}</b> (heat {{ race.order }})</td>
         </tr>
           <tr id=headerblue>
-            {% if event.competition_format == "Interval Start" %}
+            {% if event.datatype == "interval_start" %}
               <td>Tid</td>
             {% else %}
               <td>Pos</td>
@@ -77,7 +77,7 @@
           </tr>
           {% for start in race.startliste %}
             <tr>
-              {% if event.competition_format == "Interval Start" %}
+              {% if event.datatype == "interval_start" %}
                 <td>{{ start.scheduled_start_time }}</td>
               {% else %}
                 <td align=center>{{ start.starting_position }}</td>
