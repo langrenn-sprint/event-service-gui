@@ -15,6 +15,7 @@ from event_service_gui.adapters import (
     ContestantsAdapter,
     EventsAdapter,
     RaceclassesAdapter,
+    RaceclassResultsAdapter,
     RaceplansAdapter,
     StartAdapter,
     TimeEventsAdapter,
@@ -1134,3 +1135,94 @@ async def get_heat_separators(token: str, event_id: str, raceclass: str) -> list
             count += race["no_of_contestants"]
             heat_separators.append(count)
     return heat_separators
+
+
+async def copy_format_to_event(token: str, event_id: str, format_name: str) -> None:
+    """Give the event its own copy of the global format with this name."""
+    competition_format = (
+        await CompetitionFormatAdapter().get_competition_format_by_name(
+            token, format_name
+        )
+    )
+    if not competition_format:
+        msg = f"Fant ikke formatet {format_name}."
+        raise Exception(msg)
+    await EventsAdapter().set_event_format(token, event_id, competition_format)
+
+
+async def get_format_change_status(token: str, event_id: str) -> dict:
+    """Tell what changing the event's format would affect.
+
+    has_results: time events other than next-race templates, or raceclass
+    results. The format may not be changed then.
+    has_raceplan: a raceplan, startlists or next-race templates, which are
+    deleted when the format is changed.
+    """
+    time_events = await TimeEventsAdapter().get_time_events_by_event_id(token, event_id)
+    has_results = any(t["timing_point"] != "Template" for t in time_events) or bool(
+        await RaceclassResultsAdapter().get_all_raceclass_results(event_id)
+    )
+    raceplans = await RaceplansAdapter().get_all_raceplans(token, event_id)
+    startlists = await StartAdapter().get_all_starts_by_event(token, event_id)
+    return {
+        "has_results": has_results,
+        "has_raceplan": bool(raceplans or startlists or time_events),
+    }
+
+
+async def change_event_format(
+    token: str, event_id: str, format_name: str, *, confirmed: bool
+) -> str:
+    """Give the event a copy of another format.
+
+    Refused once the event has results. With a raceplan or startlists, only
+    when the user has confirmed that they are deleted; they must then be
+    generated again.
+    """
+    status = await get_format_change_status(token, event_id)
+    if status["has_results"]:
+        msg = (
+            "Formatet kan ikke byttes fordi arrangementet har resultater. "
+            "Slett passeringer og resultater først om formatet må byttes."
+        )
+        raise Exception(msg)
+    informasjon = ""
+    if status["has_raceplan"]:
+        if not confirmed:
+            msg = (
+                "Bekreft at kjøreplan og startlister slettes for å bytte format. "
+                "De må lages på nytt etterpå."
+            )
+            raise Exception(msg)
+        await delete_time_events(token, event_id)  # only next-race templates
+        await delete_start_lists(token, event_id)
+        await RaceplansAdapter().delete_raceplans(token, event_id)
+        informasjon = " Kjøreplan og startlister er slettet og må lages på nytt."
+    await copy_format_to_event(token, event_id, format_name)
+    return f"Formatet er byttet til {format_name}.{informasjon}"
+
+
+async def delete_start_lists(token: str, event_id: str) -> str:
+    """Delete all start lists on event."""
+    startlists = await StartAdapter().get_all_starts_by_event(token, event_id)
+    i = 0
+    for startlist in startlists:
+        w_id = await StartAdapter().delete_start_list(token, startlist["id"])
+        logging.debug(f"Slettet startliste {startlist['id']} - resultat {w_id}")
+        i += 1
+    return f"Slettet {i} start lister."
+
+
+async def delete_time_events(token: str, event_id: str) -> str:
+    """Delete all time_events on event."""
+    # delete all existing Template time events
+    all_time_events = await TimeEventsAdapter().get_time_events_by_event_id(
+        token,
+        event_id,
+    )
+    i = 0
+    for time_event in all_time_events:
+        w_id = await TimeEventsAdapter().delete_time_event(token, time_event["id"])
+        logging.debug(f"Deleted time_event id {w_id}")
+        i += 1
+    return f"Slettet {i} time_events."

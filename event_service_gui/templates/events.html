@@ -129,8 +129,11 @@
         </tr>
         <tr>
           <td>Format</td>
-          <td><input type=text class="form-control" name=competition_format value="{{ event.competition_format }}"></td>
-          <td></td>
+          <td>
+            <b>{{ event.competition_format }}</b>
+            <input type=hidden name=competition_format value="{{ event.competition_format }}">
+          </td>
+          <td>Byttes nedenfor</td>
         </tr>
         <tr>
           <td>Arrangør</td>
@@ -152,15 +155,46 @@
           <td>
             <input type="submit" name=update value="  Lagre  " class="btn btn-default">
           </td>
-          <td>
-            {% if event.datatype == "interval_start" %}
-              <input type=hidden name=intervals value="{{ event.intervals }}">
-            {% elif event.datatype == "individual_sprint" %}
-              <input type=hidden name=time_between_rounds value="{{ event.time_between_rounds }}">
-              <input type=hidden name=time_between_heats value="{{ event.time_between_heats }}">
-              <input type=hidden name=max_no_of_contestants_in_race value="{{ event.max_no_of_contestants_in_race }}">
-            {% endif %}
+          <td></td>
+        </tr>
+      </table>
+    </form>
+    <div id=spacer></div>
+    <form action=/events method=post>
+      <input type="hidden" name="event_id" value="{{ event.id }}">
+      <table>
+        <tr>
+          <td colspan=3 id=headerblue>
+            Bytt format
           </td>
+        </tr>
+        <tr>
+          <td width=150>Nytt format</td>
+          <td>
+            <select name="new_competition_format" class="form-control" required>
+              {% for c_format in competition_formats %}
+                <option value="{{ c_format.name }}" {% if c_format.name == event.competition_format %}selected{% endif %}>{{ c_format.name }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td>Arrangementet får sin egen kopi av formatet. Senere endringer i formatet under innstillinger endrer ikke arrangementet.</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>
+            <label style="font-weight:normal">
+              <input type=checkbox name=confirm_delete_raceplan>
+              Slett kjøreplan og startlister
+            </label>
+          </td>
+          <td>Må krysses av om kjøreplan eller startlister finnes; de må da lages på nytt. Formatet kan ikke byttes når arrangementet har resultater.</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>
+            <input type="submit" name=change_format value="  Bytt format  " class="btn btn-default">
+          </td>
+          <td></td>
         </tr>
       </table>
     </form>

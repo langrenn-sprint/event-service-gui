@@ -149,6 +149,38 @@ class EventsAdapter:
             token, event["competition_format"]
         )
 
+    async def set_event_format(
+        self, token: str, event_id: str, competition_format: dict
+    ) -> None:
+        """Set or replace the event's own copy of its competition format.
+
+        event-service also sets the event's competition_format to its name.
+        """
+        servicename = "set_event_format"
+        headers = MultiDict(
+            [
+                (hdrs.CONTENT_TYPE, "application/json"),
+                (hdrs.AUTHORIZATION, f"Bearer {token}"),
+            ]
+        )
+        async with (
+            ClientSession() as session,
+            session.put(
+                f"{EVENT_SERVICE_URL}/events/{require_id(event_id)}/format",
+                headers=headers,
+                json=competition_format,
+            ) as resp,
+        ):
+            logging.debug(f"{servicename} - got response {resp.status}")
+            if resp.status == HTTPStatus.NO_CONTENT:
+                return
+            if resp.status == HTTPStatus.UNAUTHORIZED:
+                err_msg = f"401 Unathorized - {servicename}"
+                raise web.HTTPBadRequest(reason=err_msg)
+            body = await resp.json()
+            logging.error(f"{servicename} failed - {resp.status} - {body}")
+            raise web.HTTPBadRequest(reason=f"Error - {resp.status}: {body['detail']}.")
+
     def get_global_setting(self, param_name: str) -> str:
         """Get global settings from .env file."""
         config_file = Path(
@@ -230,22 +262,6 @@ class EventsAdapter:
         """Create new event function."""
         servicename = "create_event"
         result = ""
-        # add default values for selected competition format
-        competition_formats = await CompetitionFormatAdapter().get_competition_formats(
-            token
-        )
-        for cf in competition_formats:
-            if cf["name"] == event["competition_format"]:
-                event["datatype"] = cf["datatype"]
-                if cf["datatype"] == "interval_start":
-                    event["intervals"] = cf["intervals"]
-                elif cf["datatype"] == "individual_sprint":
-                    event["time_between_groups"] = cf["time_between_groups"]
-                    event["time_between_rounds"] = cf["time_between_rounds"]
-                    event["time_between_heats"] = cf["time_between_heats"]
-                    event["max_no_of_contestants_in_race"] = cf[
-                        "max_no_of_contestants_in_race"
-                    ]
         headers = MultiDict(
             [
                 (hdrs.CONTENT_TYPE, "application/json"),

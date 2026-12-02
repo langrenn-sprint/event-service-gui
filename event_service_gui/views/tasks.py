@@ -16,6 +16,8 @@ from event_service_gui.services import TimeEventsService
 
 from .utils import (
     check_login,
+    delete_start_lists,
+    delete_time_events,
     error_message,
     get_event,
     raise_error,
@@ -101,32 +103,6 @@ class Tasks(web.View):
 
         info = f"action={action}&informasjon={informasjon}"
         raise web.HTTPSeeOther(location=f"/tasks?event_id={event_id}&{info}")
-
-
-async def delete_start_lists(token: str, event_id: str) -> str:
-    """Delete all start lists on event."""
-    startlists = await StartAdapter().get_all_starts_by_event(token, event_id)
-    i = 0
-    for startlist in startlists:
-        w_id = await StartAdapter().delete_start_list(token, startlist["id"])
-        logging.debug(f"Slettet startliste {startlist['id']} - resultat {w_id}")
-        i += 1
-    return f"Slettet {i} start lister."
-
-
-async def delete_time_events(token: str, event_id: str) -> str:
-    """Delete all time_events on event."""
-    # delete all existing Template time events
-    all_time_events = await TimeEventsAdapter().get_time_events_by_event_id(
-        token,
-        event_id,
-    )
-    i = 0
-    for time_event in all_time_events:
-        w_id = await TimeEventsAdapter().delete_time_event(token, time_event["id"])
-        logging.debug(f"Deleted time_event id {w_id}")
-        i += 1
-    return f"Slettet {i} time_events."
 
 
 async def get_task_status(token: str, event_id: str) -> dict:
