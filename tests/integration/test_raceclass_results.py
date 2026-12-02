@@ -21,8 +21,17 @@ from .fake_race_backend import (
     patch_adapters,
 )
 
-SPRINT = {"id": EVENT_ID, "competition_format": "Individual Sprint"}
-INTERVAL = {"id": EVENT_ID, "competition_format": "Interval Start"}
+# Format names other than "Individual Sprint"/"Interval Start": only datatype counts.
+SPRINT = {
+    "id": EVENT_ID,
+    "competition_format": "Sprint kompakt",
+    "datatype": "individual_sprint",
+}
+INTERVAL = {
+    "id": EVENT_ID,
+    "competition_format": "Intervallstart kort",
+    "datatype": "interval_start",
+}
 
 
 def race_id(name: str) -> str:

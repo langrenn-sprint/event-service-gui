@@ -18,7 +18,7 @@ class RaceclassResultsService:
     ) -> int:
         """Create or recreate raceclass results function."""
         # generate new resultset first, so old results are kept if it fails
-        if event["competition_format"] == "Interval Start":
+        if event["datatype"] == "interval_start":
             raceclass_result = await get_results_from_interval_start(
                 token, event["id"], valgt_klasse
             )
