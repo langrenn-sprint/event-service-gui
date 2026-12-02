@@ -153,9 +153,9 @@
             <input type="submit" name=update value="  Lagre  " class="btn btn-default">
           </td>
           <td>
-            {% if event.competition_format == "Interval Start" %}
+            {% if event.datatype == "interval_start" %}
               <input type=hidden name=intervals value="{{ event.intervals }}">
-            {% elif event.competition_format == "Individual Sprint" %}
+            {% elif event.datatype == "individual_sprint" %}
               <input type=hidden name=time_between_rounds value="{{ event.time_between_rounds }}">
               <input type=hidden name=time_between_heats value="{{ event.time_between_heats }}">
               <input type=hidden name=max_no_of_contestants_in_race value="{{ event.max_no_of_contestants_in_race }}">
