@@ -197,6 +197,45 @@
         </tr>
       </table>
     </form>
+    {% if event_format %}
+    <div id=spacer></div>
+    <table>
+      <tr>
+        <td id=headerblue>
+          Formatet til arrangementet: <b>{{ event_format.name }}</b>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          {% if not own_copy %}
+            Arrangementet har ingen egen kopi av formatet og bruker {{ event_format.name }} fra innstillinger. Lagrer du formatet her, får arrangementet sin egen kopi.
+          {% elif origin.based_on %}
+            Basert på <b>{{ origin.based_on }}</b>{% if origin.changed %}, endret{% elif origin.changed is none %} (finnes ikke lenger med dette navnet under innstillinger){% endif %}.
+          {% else %}
+            Arrangementet har sin egen kopi; det er ikke lagret hvilken mal den kom fra.
+          {% endif %}
+        </td>
+      </tr>
+    </table>
+    <form action=/events method=post>
+      <input type="hidden" name="event_id" value="{{ event.id }}">
+      {% with c_format=event_format, show_name=False %}{% include "_format_fields.html" %}{% endwith %}
+      <label style="font-weight:normal">
+        <input type=checkbox name=confirm_delete_raceplan>
+        Slett kjøreplan og startlister
+      </label>
+      (må krysses av om de finnes; formatet kan ikke endres når arrangementet har resultater)
+      <br>
+      <input type="submit" name=update_format value="  Lagre formatet  " class="btn btn-default">
+    </form>
+    <div id=spacer></div>
+    <form action=/events method=post>
+      <input type="hidden" name="event_id" value="{{ event.id }}">
+      <input type=text name=new_name value="" placeholder="Navn på den nye malen" required>
+      <input type="submit" name=save_as_template value="  Lagre som ny mal  " class="btn btn-default">
+      Lagrer formatet over som en ny mal under innstillinger. Eksisterende maler blir aldri overskrevet.
+    </form>
+    {% endif %}
     {% endif %}
   </div>
 {% endblock %}

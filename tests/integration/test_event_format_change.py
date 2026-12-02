@@ -9,6 +9,9 @@ change it. Changing the event's format is
 - refused once the event has results (passings or raceclass results).
 """
 
+import json
+from pathlib import Path
+
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient as _TestClient
@@ -110,7 +113,7 @@ async def test_change_before_raceplan(backend: FakeBackend, *, confirmed: bool) 
         "t", EVENT_ID, "Sprint kompakt", confirmed=confirmed
     )
     assert backend.calls == ["copy Sprint kompakt"]
-    assert backend.event_format == SPRINT
+    assert backend.event_format == {**SPRINT, "based_on": "Sprint kompakt"}
     assert informasjon == "Formatet er byttet til Sprint kompakt."
 
 
@@ -135,7 +138,7 @@ async def test_change_with_raceplan_needs_confirmation(
 
 @pytest.mark.integration
 async def test_change_with_raceplan_confirmed(backend: FakeBackend) -> None:
-    """Templates, startlists and raceplans are deleted before the copy."""
+    """The copy is stored first, then templates, startlists and raceplans go."""
     backend.time_events = [TEMPLATE]
     backend.startlists = [{"id": "sl1"}]
     backend.raceplans = [{"id": "rp1"}]
@@ -145,10 +148,10 @@ async def test_change_with_raceplan_confirmed(backend: FakeBackend) -> None:
     )
 
     assert backend.calls == [
+        "copy Sprint kompakt",
         "delete time event t1",
         "delete startlist sl1",
         "delete raceplans",
-        "copy Sprint kompakt",
     ]
     assert "må lages på nytt" in informasjon
 
@@ -187,25 +190,45 @@ async def test_change_with_startlists_but_no_raceplan(backend: FakeBackend) -> N
     """Raceplans are deleted only if there is one (deleting none failed)."""
     backend.startlists = [{"id": "sl1"}]
     await change_event_format("t", EVENT_ID, "Sprint kompakt", confirmed=True)
-    assert backend.calls == ["delete startlist sl1", "copy Sprint kompakt"]
+    assert backend.calls == ["copy Sprint kompakt", "delete startlist sl1"]
 
 
 @pytest.mark.integration
-async def test_passing_after_check_stops_the_change(
+async def test_passing_recorded_meanwhile_is_kept(
     backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A passing recorded after the check is not deleted, and stops the change."""
-    reads = iter([[TEMPLATE], [TEMPLATE, FINISH]])
+    """Only the templates found in the check are deleted, never a passing."""
+    backend.time_events = [TEMPLATE]
+    store = EventsAdapter.set_event_format
 
-    async def get_time_events(self, token, event_id):  # noqa: ANN001, ANN202
-        return next(reads)
+    async def set_event_format(self, token, event_id, competition_format):  # noqa: ANN001, ANN202
+        backend.time_events.append(FINISH)  # recorded while the change runs
+        await store(self, token, event_id, competition_format)
 
-    monkeypatch.setattr(
-        TimeEventsAdapter, "get_time_events_by_event_id", get_time_events
-    )
-    with pytest.raises(Exception, match="har resultater"):
+    monkeypatch.setattr(EventsAdapter, "set_event_format", set_event_format)
+    await change_event_format("t", EVENT_ID, "Sprint kompakt", confirmed=True)
+    assert backend.calls == ["copy Sprint kompakt", "delete time event t1"]
+    assert backend.time_events == [FINISH]
+
+
+@pytest.mark.integration
+async def test_rejected_format_deletes_nothing(
+    backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If event-service rejects the format (e.g. an invalid time), the
+    raceplan, startlists and templates are kept."""
+    backend.time_events = [TEMPLATE]
+    backend.startlists = [{"id": "sl1"}]
+    backend.raceplans = [{"id": "rp1"}]
+
+    async def set_event_format(self, token, event_id, competition_format):  # noqa: ANN001, ANN202
+        raise web.HTTPBadRequest(reason="Error - 422: invalid time_between_heats.")
+
+    monkeypatch.setattr(EventsAdapter, "set_event_format", set_event_format)
+    with pytest.raises(web.HTTPBadRequest):
         await change_event_format("t", EVENT_ID, "Sprint kompakt", confirmed=True)
     assert backend.calls == []
+    assert backend.time_events == [TEMPLATE]
 
 
 # --- The events page --------------------------------------------------------------
@@ -274,46 +297,222 @@ async def test_change_format_on_events_page(
     query = URL(resp.headers["Location"]).query
     assert query["event_id"] == EVENT_ID
     assert query["informasjon"].startswith("Formatet er byttet til Sprint kompakt.")
-    assert backend.calls == ["delete raceplans", "copy Sprint kompakt"]
+    assert backend.calls == ["copy Sprint kompakt", "delete raceplans"]
+
+
+def kompakt() -> dict:
+    """The standard format "Sprint kompakt", as stored in a service."""
+    c_format = json.loads(
+        Path(
+            "event_service_gui/config/competition_format_individual_sprint.json"
+        ).read_text()
+    )
+    return {**c_format, "id": "f1"}
+
+
+@pytest.fixture
+def events_page(monkeypatch: pytest.MonkeyPatch) -> dict:
+    """The event page's backend: event, its copy (or none) and the templates."""
+    page = {
+        "event": {
+            "id": EVENT_ID,
+            "name": "Test",
+            "competition_format": "Sprint kompakt",
+            "timezone": "Europe/Oslo",
+            "organiser": "Lyn",
+        },
+        "copy": {**kompakt(), "based_on": "Sprint kompakt"},
+        "templates": [kompakt(), {"id": "f2", "name": "Interval Start"}],
+    }
+
+    async def get_event(self, token, event_id):  # noqa: ANN001, ANN202
+        return dict(page["event"])
+
+    async def get_event_format(self, token, event_id):  # noqa: ANN001, ANN202
+        return page["copy"]
+
+    async def get_competition_formats(self, token):  # noqa: ANN001, ANN202
+        return page["templates"]
+
+    async def get_by_name(self, token, name):  # noqa: ANN001, ANN202
+        return next((t for t in page["templates"] if t["name"] == name), {})
+
+    monkeypatch.setattr(EventsAdapter, "get_event", get_event)
+    monkeypatch.setattr(EventsAdapter, "get_event_format", get_event_format)
+    monkeypatch.setattr(
+        CompetitionFormatAdapter, "get_competition_formats", get_competition_formats
+    )
+    monkeypatch.setattr(
+        CompetitionFormatAdapter, "get_competition_format_by_name", get_by_name
+    )
+    return page
 
 
 @pytest.mark.integration
 async def test_events_page_shows_format_change(
-    admin: _TestClient, monkeypatch: pytest.MonkeyPatch
+    admin: _TestClient, events_page: dict
 ) -> None:
     """The format name is read-only; "Bytt format" lists the formats."""
-    event = {
-        "id": EVENT_ID,
-        "name": "Test",
-        "competition_format": "Sprint kompakt",
-        "timezone": "Europe/Oslo",
-        "organiser": "Lyn",
-    }
-    formats = [SPRINT, {"id": "f2", "name": "Interval Start", "datatype": "x"}]
-
-    async def get_event(self, token, event_id):  # noqa: ANN001, ANN202
-        return dict(event)
-
-    async def get_competition_format(self, token, event):  # noqa: ANN001, ANN202
-        return SPRINT
-
-    async def get_competition_formats(self, token):  # noqa: ANN001, ANN202
-        return formats
-
-    monkeypatch.setattr(EventsAdapter, "get_event", get_event)
-    monkeypatch.setattr(EventsAdapter, "get_competition_format", get_competition_format)
-    monkeypatch.setattr(
-        CompetitionFormatAdapter, "get_competition_formats", get_competition_formats
-    )
-
     resp = await admin.get(f"/events?event_id={EVENT_ID}")
     assert resp.status == 200  # noqa: PLR2004
     html = await resp.text()
     assert "<b>Sprint kompakt</b>" in html
-    assert "name=competition_format" not in html  # the update keeps the name
+    assert "name=competition_format " not in html  # the update keeps the name
     assert 'name=change_format value="  Bytt format  "' in html
     assert '<option value="Sprint kompakt" selected>' in html
     assert '<option value="Interval Start" >' in html
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("copy_change", "expected"),
+    [
+        ({}, "Basert på <b>Sprint kompakt</b>."),
+        (
+            {"time_between_heats": "00:09:00"},
+            "Basert på <b>Sprint kompakt</b>, endret.",
+        ),
+        ({"based_on": "Slettet mal"}, "Basert på <b>Slettet mal</b> (finnes ikke"),
+        ({"based_on": None}, "ikke lagret hvilken mal"),
+    ],
+)
+async def test_events_page_shows_format_origin(
+    admin: _TestClient, events_page: dict, copy_change: dict, expected: str
+) -> None:
+    events_page["copy"] |= copy_change
+    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
+    assert expected in html
+    assert ("endret" in html) == ("endret" in expected)
+    # The copy's fields, without an editable name, and "Lagre som ny mal":
+    assert 'name=update_format value="  Lagre formatet  "' in html
+    assert 'name=time_between_heats value="' in html
+    assert 'type=hidden name=name value="Sprint kompakt"' in html
+    assert 'name=save_as_template value="  Lagre som ny mal  "' in html
+
+
+@pytest.mark.integration
+async def test_events_page_without_own_copy(
+    admin: _TestClient, events_page: dict
+) -> None:
+    """An older event shows the global format; saving gives it its own copy."""
+    events_page["copy"] = {}
+    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
+    assert "har ingen egen kopi" in html
+    assert 'name=update_format value="  Lagre formatet  "' in html
+
+
+def edit_form(c_format: dict, **extra: str) -> dict:
+    """The event page's format form, as the browser posts it."""
+    form = {
+        "update_format": "1",
+        "event_id": EVENT_ID,
+        "id": c_format["id"],
+        "name": c_format["name"],
+        "datatype": c_format["datatype"],
+        "starting_order": c_format["starting_order"],
+        "start_procedure": c_format["start_procedure"],
+        "time_between_groups": c_format["time_between_groups"],
+        "time_between_rounds": c_format["time_between_rounds"],
+        "time_between_heats": c_format["time_between_heats"],
+        "max_no_of_contestants_in_raceclass": str(
+            c_format["max_no_of_contestants_in_raceclass"]
+        ),
+        "max_no_of_contestants_in_race": str(c_format["max_no_of_contestants_in_race"]),
+        "rounds_ranked_classes": str(c_format["rounds_ranked_classes"]),
+        "rounds_non_ranked_classes": str(c_format["rounds_non_ranked_classes"]),
+        "ranked_new_max_no_of_contestants": "",
+        "non_ranked_new_max_no_of_contestants": "",
+    }
+    for rank_type in ["ranked", "non_ranked"]:
+        for i, race_config in enumerate(c_format[f"race_config_{rank_type}"], 1):
+            form[f"{rank_type}_{i}_max_no_of_contestants"] = str(
+                race_config["max_no_of_contestants"]
+            )
+            for key in ["rounds", "no_of_heats", "from_to"]:
+                form[f"{rank_type}_{i}_{key}"] = str(race_config[key])
+    return form | extra
+
+
+@pytest.mark.integration
+async def test_edit_event_format(
+    admin: _TestClient, events_page: dict, backend: FakeBackend
+) -> None:
+    """The edited copy is saved without based_on, which event-service keeps."""
+    data = edit_form(events_page["copy"], time_between_heats="00:09:00")
+    resp = await admin.post("/events", data=data, allow_redirects=False)
+    query = URL(resp.headers["Location"]).query
+    assert query["informasjon"] == "Formatet for arrangementet er lagret."
+    assert backend.calls == ["copy Sprint kompakt"]
+    assert backend.event_format is not None
+    assert backend.event_format["time_between_heats"] == "00:09:00"
+    assert "based_on" not in backend.event_format
+    assert backend.event_format["race_config_ranked"] == kompakt()["race_config_ranked"]
+
+
+@pytest.mark.integration
+async def test_edit_event_format_is_guarded(
+    admin: _TestClient, events_page: dict, backend: FakeBackend
+) -> None:
+    """Editing the copy has the same guard as changing the format."""
+    backend.raceplans = [{"id": "rp1"}]
+    data = edit_form(events_page["copy"], time_between_heats="00:09:00")
+    resp = await admin.post("/events", data=data, allow_redirects=False)
+    assert "Bekreft" in URL(resp.headers["Location"]).query["informasjon"]
+    assert backend.calls == []
+
+    backend.time_events = [FINISH]
+    data["confirm_delete_raceplan"] = "on"
+    resp = await admin.post("/events", data=data, allow_redirects=False)
+    assert "har resultater" in URL(resp.headers["Location"]).query["informasjon"]
+    assert backend.calls == []
+
+
+@pytest.mark.integration
+async def test_edit_event_format_without_own_copy(
+    admin: _TestClient, events_page: dict, backend: FakeBackend
+) -> None:
+    """An older event gets its own copy, based on the format with its name."""
+    events_page["copy"] = {}
+    await admin.post("/events", data=edit_form(kompakt()), allow_redirects=False)
+    assert backend.event_format is not None
+    assert backend.event_format["based_on"] == "Sprint kompakt"
+
+
+@pytest.mark.integration
+async def test_save_event_format_as_template(
+    admin: _TestClient, events_page: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = []
+
+    async def create(self, token, body):  # noqa: ANN001, ANN202
+        created.append(body)
+        return "201"
+
+    async def get_competition_format(self, token, event):  # noqa: ANN001, ANN202
+        return events_page["copy"]
+
+    monkeypatch.setattr(CompetitionFormatAdapter, "create_competition_format", create)
+    monkeypatch.setattr(EventsAdapter, "get_competition_format", get_competition_format)
+    events_page["copy"]["time_between_heats"] = "00:09:00"
+    data = {"save_as_template": "1", "event_id": EVENT_ID}
+
+    # A taken name is refused; nothing is overwritten:
+    resp = await admin.post(
+        "/events", data={**data, "new_name": "Sprint kompakt"}, allow_redirects=False
+    )
+    assert "er i bruk" in URL(resp.headers["Location"]).query["informasjon"]
+    assert created == []
+
+    resp = await admin.post(
+        "/events", data={**data, "new_name": " Sprint Lyn "}, allow_redirects=False
+    )
+    query = URL(resp.headers["Location"]).query
+    assert query["informasjon"] == "Formatet er lagret som ny mal: Sprint Lyn."
+    assert len(created) == 1
+    assert created[0]["name"] == "Sprint Lyn"
+    assert created[0]["time_between_heats"] == "00:09:00"
+    assert "id" not in created[0]
+    assert "based_on" not in created[0]
 
 
 @pytest.mark.integration
@@ -373,3 +572,23 @@ async def test_settings_delete_confirmation_escapes_the_name(
     assert handler.startswith('return confirm("Slette formatet Sprint \\u0027);')
     assert "<b>" not in handler
     assert handler.endswith('");')
+
+
+@pytest.mark.integration
+async def test_ranked_configs_shown_without_non_ranked(
+    admin: _TestClient, events_page: dict, backend: FakeBackend
+) -> None:
+    """The ranked configs don't depend on the non-ranked ones, and the format
+    can be saved with no non-ranked configs."""
+    events_page["copy"]["race_config_non_ranked"] = []
+    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
+    assert "name=ranked_new_max_no_of_contestants" in html
+    assert "name=ranked_1_max_no_of_contestants" in html
+
+    data = edit_form(events_page["copy"])
+    del data["non_ranked_new_max_no_of_contestants"]  # as if the row were missing
+    resp = await admin.post("/events", data=data, allow_redirects=False)
+    query = URL(resp.headers["Location"]).query
+    assert query["informasjon"] == "Formatet for arrangementet er lagret."
+    assert backend.event_format is not None
+    assert backend.event_format["race_config_non_ranked"] == []

@@ -8,13 +8,18 @@ from aiohttp import web
 from event_service_gui.adapters import CompetitionFormatAdapter, EventsAdapter
 
 from .utils import (
+    add_qualification_texts,
     change_event_format,
     check_login,
     copy_format_to_event,
+    edit_event_format,
     error_message,
+    format_from_form,
     get_event,
+    get_format_origin,
     load_standard_competition_formats,
     raise_error,
+    save_event_format_as_template,
 )
 
 
@@ -52,6 +57,11 @@ class Events(web.View):
                 create_new = False
 
             competition_formats = await get_competition_formats(user["token"])
+            event_format, own_copy, origin = {}, False, {}
+            if event_id:
+                event_format, own_copy, origin = await get_event_format_info(
+                    user["token"], event
+                )
 
             return await aiohttp_jinja2.render_template_async(
                 "events.html",
@@ -62,7 +72,10 @@ class Events(web.View):
                     "create_new": create_new,
                     "local_time_now": local_time_now,
                     "lopsinfo": "Informasjon",
+                    "origin": origin,
+                    "own_copy": own_copy,
                     "event": event,
+                    "event_format": event_format,
                     "event_id": event_id,
                     "informasjon": informasjon,
                     "username": user["name"],
@@ -135,6 +148,20 @@ class Events(web.View):
                     str(form["new_competition_format"]),
                     confirmed="confirm_delete_raceplan" in form,
                 )
+            elif "update_format" in form:
+                event_id = str(form["event_id"])
+                informasjon = await edit_event_format(
+                    user["token"],
+                    event_id,
+                    format_from_form(form),
+                    confirmed="confirm_delete_raceplan" in form,
+                )
+            elif "save_as_template" in form:
+                event_id = str(form["event_id"])
+                event = await EventsAdapter().get_event(user["token"], event_id)
+                informasjon = await save_event_format_as_template(
+                    user["token"], event, str(form["new_name"])
+                )
             elif "delete" in form:
                 event_id = str(form["event_id"])
                 await EventsAdapter().delete_event(user["token"], event_id)
@@ -160,3 +187,18 @@ async def get_competition_formats(token: str) -> list:
             token
         )
     return competition_formats
+
+
+async def get_event_format_info(token: str, event: dict) -> tuple[dict, bool, dict]:
+    """Return the event's format, whether it is its own copy, and its origin.
+
+    An older event without its own copy shows the global format with its
+    name; saving it gives the event its own copy.
+    """
+    event_format = await EventsAdapter().get_event_format(token, event["id"])
+    own_copy = bool(event_format)
+    if not own_copy:
+        event_format = await EventsAdapter().get_competition_format(token, event)
+    origin = await get_format_origin(token, event_format) if own_copy else {}
+    add_qualification_texts(event_format)  # after the origin, which compares
+    return event_format, own_copy, origin

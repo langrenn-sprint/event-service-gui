@@ -1,8 +1,6 @@
 """Resource module for main view."""
 
-import json
 import logging
-from typing import Any
 
 import aiohttp_jinja2
 from aiohttp import web
@@ -10,10 +8,11 @@ from aiohttp import web
 from event_service_gui.adapters import CompetitionFormatAdapter
 
 from .utils import (
+    add_qualification_texts,
     check_login,
     error_message,
+    format_from_form,
     get_event,
-    get_qualification_text,
     load_standard_competition_formats,
     raise_error,
 )
@@ -36,26 +35,8 @@ class Settings(web.View):
             competition_formats = (
                 await CompetitionFormatAdapter().get_competition_formats(user["token"])
             )
-            # enrich with qualification text
             for c_format in competition_formats:
-                if c_format["datatype"] == "individual_sprint":
-                    for race_config in c_format["race_config_ranked"]:
-                        try:
-                            from_to = race_config["from_to"]
-                            next_race_q = {"round": "Q", "rule": from_to["Q"]["A"]}
-                            race_config["next_race_desc"] = (
-                                f"Q: {get_qualification_text(next_race_q)}"
-                            )
-                            next_race_sa = {"round": "SA", "rule": from_to["S"]["A"]}
-                            race_config["next_race_desc"] += (
-                                f" -- SA: {get_qualification_text(next_race_sa)}"
-                            )
-                            next_race_sc = {"round": "SC", "rule": from_to["S"]["C"]}
-                            race_config["next_race_desc"] += (
-                                f" -- SC: {get_qualification_text(next_race_sc)}"
-                            )
-                        except Exception as e:
-                            logging.debug(e)
+                add_qualification_texts(c_format)
 
             return await aiohttp_jinja2.render_template_async(
                 "settings.html",
@@ -121,71 +102,3 @@ async def copy_competition_format(token: str, format_id: str, new_name: str) -> 
             return f"Kopierte {c_format['name']} til {new_name}."
     msg = "Fant ikke formatet som skulle kopieres."
     raise Exception(msg)
-
-
-def format_from_form(form: Any) -> dict:
-    """Return the competition format edited in the form on the settings page."""
-    request_body = {
-        "id": str(form["id"]),
-        "name": str(form["name"]).strip(),
-        "datatype": str(form["datatype"]),
-        "starting_order": str(form["starting_order"]),
-        "start_procedure": str(form["start_procedure"]),
-        "time_between_groups": str(form["time_between_groups"]),
-        "max_no_of_contestants_in_raceclass": int(
-            str(form["max_no_of_contestants_in_raceclass"])
-        ),
-        "max_no_of_contestants_in_race": int(
-            str(form["max_no_of_contestants_in_race"])
-        ),
-    }
-    if form["datatype"] == "interval_start":
-        request_body["intervals"] = str(form["intervals"])
-    elif form["datatype"] == "individual_sprint":
-        request_body |= {
-            "time_between_rounds": str(form["time_between_rounds"]),
-            "time_between_heats": str(form["time_between_heats"]),
-            "rounds_ranked_classes": json.loads(
-                str(form["rounds_ranked_classes"]).replace("'", '"')
-            ),
-            "rounds_non_ranked_classes": json.loads(
-                str(form["rounds_non_ranked_classes"]).replace("'", '"')
-            ),
-            "race_config_ranked": get_config_from_form(dict(form), "ranked"),
-            "race_config_non_ranked": get_config_from_form(dict(form), "non_ranked"),
-        }
-    return request_body
-
-
-def get_config_from_form(form: dict, rank_type: str) -> list:
-    """Get settings for sprint race-config set-up."""
-    race_settings = []
-    for i in range(50):
-        if f"{rank_type}_{i}_max_no_of_contestants" in form:
-            if form[f"{rank_type}_{i}_max_no_of_contestants"]:
-                rounds = form[f"{rank_type}_{i}_rounds"].replace("'", '"')
-                no_of_heats = form[f"{rank_type}_{i}_no_of_heats"].replace("'", '"')
-                from_to = form[f"{rank_type}_{i}_from_to"].replace("'", '"')
-                new_set = {
-                    "max_no_of_contestants": int(
-                        form[f"{rank_type}_{i}_max_no_of_contestants"]
-                    ),
-                    "rounds": json.loads(rounds),
-                    "no_of_heats": json.loads(no_of_heats),
-                    "from_to": json.loads(from_to),
-                }
-                race_settings.append(new_set)
-    if form[f"{rank_type}_new_max_no_of_contestants"]:
-        rounds = form[f"{rank_type}_new_rounds"].replace("'", '"')
-        no_of_heats = form[f"{rank_type}_new_no_of_heats"].replace("'", '"')
-        from_to = form[f"{rank_type}_new_from_to"].replace("'", '"')
-        new_set = {
-            "max_no_of_contestants": int(
-                form[f"{rank_type}_new_max_no_of_contestants"]
-            ),
-            "rounds": json.loads(rounds),
-            "no_of_heats": json.loads(no_of_heats),
-            "from_to": json.loads(from_to),
-        }
-        race_settings.append(new_set)
-    return race_settings
