@@ -110,13 +110,8 @@ class EventsAdapter:
                 )
         return event
 
-    async def get_competition_format(self, token: str, event: dict) -> dict:
-        """Get the event's competition format, {} if none.
-
-        The event's own copy is used if it has one. Otherwise the global
-        format with the event's format name, as for events created before
-        events got their own copy.
-        """
+    async def get_event_format(self, token: str, event_id: str) -> dict:
+        """Get the event's own copy of its competition format, {} if none."""
         headers = MultiDict(
             [
                 (hdrs.CONTENT_TYPE, "application/json"),
@@ -126,23 +121,33 @@ class EventsAdapter:
         async with (
             ClientSession() as session,
             session.get(
-                f"{EVENT_SERVICE_URL}/events/{require_id(event['id'])}/format",
+                f"{EVENT_SERVICE_URL}/events/{require_id(event_id)}/format",
                 headers=headers,
             ) as resp,
         ):
-            logging.debug(f"get_competition_format - got response {resp.status}")
+            logging.debug(f"get_event_format - got response {resp.status}")
             if resp.status == HTTPStatus.OK:
                 return await resp.json()
+            if resp.status == HTTPStatus.NOT_FOUND:
+                return {}
             if resp.status == HTTPStatus.UNAUTHORIZED:
                 err_msg = f"Login expired: {resp}"
                 raise Exception(err_msg)
-            if resp.status != HTTPStatus.NOT_FOUND:
-                servicename = "get_competition_format"
-                body = await resp.json()
-                logging.error(f"{servicename} failed - {resp.status} - {body}")
-                raise web.HTTPBadRequest(
-                    reason=f"Error - {resp.status}: {body['detail']}."
-                )
+            servicename = "get_event_format"
+            body = await resp.json()
+            logging.error(f"{servicename} failed - {resp.status} - {body}")
+            raise web.HTTPBadRequest(reason=f"Error - {resp.status}: {body['detail']}.")
+
+    async def get_competition_format(self, token: str, event: dict) -> dict:
+        """Get the event's competition format, {} if none.
+
+        The event's own copy is used if it has one. Otherwise the global
+        format with the event's format name, as for events created before
+        events got their own copy.
+        """
+        event_format = await self.get_event_format(token, event["id"])
+        if event_format:
+            return event_format
         if not event.get("competition_format"):
             return {}
         return await CompetitionFormatAdapter().get_competition_format_by_name(
