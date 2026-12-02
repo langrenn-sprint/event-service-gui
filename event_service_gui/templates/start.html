@@ -22,7 +22,7 @@
         {% for raceclass in raceclasses %}
           {% for ac_name in raceclass.ageclasses %}
             <tr>
-              {% if event.competition_format != "Interval Start" %}
+              {% if event.datatype != "interval_start" %}
                 <td id="black"><nobr><a href=start?klasse={{ raceclass.name }}&event_id={{ event_id }}>{{ ac_name }}</a></nobr></td>
                 {% if raceclass.ranking %}
                   <td><nobr><a href=start?klasse={{ raceclass.name }}&event_id={{ event_id }}&runde=Q>Kvart</a></nobr></td>
@@ -65,7 +65,7 @@
     
     {% endif %}
 
-    {% if event.competition_format == "Interval Start" %}
+    {% if event.datatype == "interval_start" %}
       <table>
         <tr id=headerblue>
           <td>Startnr</td>
@@ -175,6 +175,6 @@
           </table>
         </div>
       {% endif %} {# note: display races #}
-    {% endif %} {# note: end competition_format #}
+    {% endif %} {# note: end datatype #}
   </div>
 {% endblock %}

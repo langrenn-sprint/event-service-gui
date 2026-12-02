@@ -116,6 +116,36 @@ class CompetitionFormatAdapter:
                 )
         return competition_formats
 
+    async def get_competition_format_by_name(self, token: str, name: str) -> dict:
+        """Get the global competition_format with this name, {} if none."""
+        headers = MultiDict(
+            [
+                (hdrs.CONTENT_TYPE, "application/json"),
+                (hdrs.AUTHORIZATION, f"Bearer {token}"),
+            ]
+        )
+        async with (
+            ClientSession() as session,
+            session.get(
+                f"{COMPETITION_FORMAT_SERVICE_URL}/competition-formats",
+                headers=headers,
+                params={"name": name},
+            ) as resp,
+        ):
+            logging.debug(f"get_competition_format_by_name - got {resp.status}")
+            if resp.status == HTTPStatus.OK:
+                competition_formats = await resp.json()
+                return competition_formats[0] if competition_formats else {}
+            if resp.status == HTTPStatus.NOT_FOUND:
+                return {}
+            if resp.status == HTTPStatus.UNAUTHORIZED:
+                err_msg = f"Login expired: {resp}"
+                raise Exception(err_msg)
+            servicename = "get_competition_format_by_name"
+            body = await resp.json()
+            logging.error(f"{servicename} failed - {resp.status} - {body}")
+            raise web.HTTPBadRequest(reason=f"Error - {resp.status}: {body['detail']}.")
+
     def get_default_competition_format(self, format_type: str) -> dict:
         """Get default settings from config file."""
         config_files_directory = f"{Path.cwd()}/event_service_gui/config"

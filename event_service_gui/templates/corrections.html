@@ -36,7 +36,7 @@
                     <table>
                         {% for raceclass in raceclasses %}
                         <tr>
-                            {% if event.competition_format != "Interval Start" %}
+                            {% if event.datatype != "interval_start" %}
                             <td id="black"><a target="_blank" href=start_edit?event_id={{ event_id }}&klasse={{ raceclass.name }}&action={{ action }}>{{ raceclass.name }}</a></td>
                             {% if raceclass.ranking %}
                                 <td><nobr><a target="_blank" href=start_edit?event_id={{ event_id }}&klasse={{ raceclass.name }}&action={{ action }}&runde=Q>Kvart</a></nobr></td>

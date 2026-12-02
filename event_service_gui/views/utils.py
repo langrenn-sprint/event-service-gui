@@ -400,6 +400,9 @@ async def get_event(token: str, event_id: str) -> dict:
     if event_id:
         logging.debug(f"get_event {event_id}")
         event = await EventsAdapter().get_event(token, event_id)
+        # Code branches on the format's datatype, never on its name:
+        competition_format = await EventsAdapter().get_competition_format(token, event)
+        event["datatype"] = competition_format.get("datatype", "")
 
     return event
 
@@ -945,7 +948,7 @@ def get_race_summary(event: dict, race: dict) -> dict:
         event, race, count_starts, count_dns, count_dnf, count_results
     )
 
-    if event["competition_format"] != "Individual Sprint":
+    if event["datatype"] != "individual_sprint":
         race_name = event["competition_format"]
     elif race["round"] == "F":
         race_name = f"{race['round']}{race['index']}"

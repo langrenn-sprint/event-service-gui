@@ -28,7 +28,7 @@
         {% for raceclass in raceplan_summary %}
           {% if raceclass.ranking %}
           <tr>
-            {% if event.competition_format != "Interval Start" %}
+            {% if event.datatype != "interval_start" %}
               <td id="black">{{ raceclass.name }}</td>
               <td><nobr><a href=resultat_edit_new?event_id={{ event_id }}&klasse={{ raceclass.name }}&runde=Q>Kvart</a></nobr></td>
               <td><nobr><a href=resultat_edit_new?event_id={{ event_id }}&klasse={{ raceclass.name }}&runde=S>Semi</a></nobr></td>

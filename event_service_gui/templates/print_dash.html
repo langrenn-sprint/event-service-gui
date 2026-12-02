@@ -49,7 +49,7 @@
             <tr>
                 <td><a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=raceplan>{{ raceclass.name }}</a></td>
                 <td>
-                    {% if event.competition_format != "Interval Start" %}
+                    {% if event.datatype != "interval_start" %}
                         <span id="black">{{ raceclass.name }}</span>: 
                         <a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=start>Alle</a>&nbsp;(<a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=start&show_graphics=False>tekst</a>) -
                         <a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=start&runde=Q>Kvart</a>&nbsp;(<a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=start&runde=Q&show_graphics=False>tekst</a>) -
@@ -60,7 +60,7 @@
                     {% endif %}
                 </td>
                 <td>
-                    {% if event.competition_format != "Interval Start" %}
+                    {% if event.datatype != "interval_start" %}
                     <span id="black">{{ raceclass.name }}</span>:
                     <a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=round_result>Alle</a>&nbsp;(<a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=round_result&show_graphics=False>tekst</a>) -
                     <a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=round_result&runde=Q>Kvart&nbsp;(<a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=round_result&runde=Q&show_graphics=False>tekst</a>)</a> -
