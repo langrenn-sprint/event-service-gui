@@ -84,15 +84,20 @@
       </div>
     </div>
     <style>
-      .format-search { display: flex; gap: 16px; align-items: flex-end; margin-bottom: 12px; }
+      /* The search stays on top of the list while scrolling, below the page's
+         sticky menu bar; --format-offset is where the content below it starts
+         (set by the script from the real heights). */
+      .format-search { display: flex; gap: 16px; align-items: flex-end; padding: 8px 0; margin-bottom: 4px;
+                       position: sticky; top: 0; z-index: 97; background: white; border-bottom: 1px solid #ddd; }
       .format-search label { font-weight: normal; margin: 0; }
       .format-layout { display: flex; gap: 20px; align-items: flex-start; }
-      .format-menu { flex: 0 0 220px; position: sticky; top: 50px; max-height: calc(100vh - 70px); overflow-y: auto; }
+      .format-menu { flex: 0 0 220px; position: sticky; top: var(--format-offset, 110px);
+                     max-height: calc(100vh - var(--format-offset, 110px) - 10px); overflow-y: auto; }
       .format-menu ul { list-style: none; padding: 0; margin: 0; }
       .format-menu li a { display: block; padding: 4px 8px; border-left: 3px solid transparent; }
       .format-menu li a:hover { border-left-color: #337ab7; background: #f5f5f5; }
       .format-list { flex: 1; min-width: 0; }
-      .format-block { scroll-margin-top: 60px; }
+      .format-block { scroll-margin-top: var(--format-offset, 110px); }
     </style>
     <script>
       // Show the formats (and menu items) whose name contains the search
@@ -118,6 +123,19 @@
         }
         search.addEventListener("input", filter);
         type.addEventListener("change", filter);
+
+        // Put the search bar just below the sticky menu bar, and the menu and
+        // jump targets just below the search bar.
+        const bar = document.querySelector(".format-search");
+        function place() {
+          const menuBar = document.querySelector(".w3-container-sticky");
+          const menuBarHeight = menuBar ? menuBar.offsetHeight : 0;
+          bar.style.top = menuBarHeight + "px";
+          document.documentElement.style.setProperty(
+            "--format-offset", menuBarHeight + bar.offsetHeight + 8 + "px");
+        }
+        place();
+        window.addEventListener("resize", place);
       })();
     </script>
 {% endblock %}
