@@ -1,8 +1,9 @@
 {# The fields of a competition format, for Formatmaler and Rediger oppsett.
    Variables: c_format, and show_name (an editable name field). #}
 <style>
-  /* Grey on both pages; the page header styles follow the organiser's colours. */
-  .format-subheading { color: white; background-color: lightgray; font-weight: bold; }
+  /* Grey on both pages; the page header styles follow the organiser's colours.
+     Dark text: white on light grey is too hard to read. */
+  .format-subheading { color: #333; background-color: lightgray; font-weight: bold; }
 </style>
                 <input type=hidden name=datatype value="{{ c_format.datatype }}">
                 <input type=hidden name=id value="{{ c_format.id }}">

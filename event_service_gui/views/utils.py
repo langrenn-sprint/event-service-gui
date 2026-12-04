@@ -304,7 +304,14 @@ async def get_format_templates(user: dict) -> list:
             f for f in adapter.get_standard_competition_formats() if f["name"] not in names
         ]
         for standard_format in missing:
-            await adapter.create_competition_format(user["token"], standard_format)
+            try:
+                await adapter.create_competition_format(user["token"], standard_format)
+            except Exception:
+                # Another admin page load may have created it just now:
+                if not await adapter.get_competition_format_by_name(
+                    user["token"], standard_format["name"]
+                ):
+                    raise
         if missing:
             templates = await adapter.get_competition_formats(user["token"])
     return sorted(templates, key=lambda t: t["name"].casefold())
