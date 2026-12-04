@@ -1,0 +1,145 @@
+{% extends "open_base_new.html" %}
+
+{% block titleheader %}{{ lopsinfo }}{% endblock %}
+{% block titlemain %} <img id=menu_icon src="../static/icon_event.png"> {{ lopsinfo }}{% endblock %}
+{% block headercontainer %}{{ lopsinfo }} <img id=header_icon src="../static/icon_event.png"> {% endblock %}
+{% block refresh %}{% endblock %}
+{% block max_width %}1200{% endblock %}
+
+{% block content %}
+  <div id=spacer></div>
+  <p>
+    <a href="/tasks?event_id={{ event_id }}">Tilbake til oversikten (sette rennet)</a>
+  </p>
+  {% if not event_format %}
+    {# First time: choose the template the event gets its own copy of. #}
+    <form action=/event_format method=post>
+      <input type="hidden" name="event_id" value="{{ event_id }}">
+      <table>
+        <tr>
+          <td colspan=3 id=headerblue>Velg oppsett</td>
+        </tr>
+        <tr>
+          <td width=150>Mal</td>
+          <td>
+            <select name="template" class="form-control" required>
+              {% for template in templates %}
+                <option value="{{ template.name }}">{{ template.name }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td>Arrangementet får sin egen kopi av malen. Endringer i kopien gjelder bare dette arrangementet.</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td><input type="submit" name=choose_template value="  Velg  " class="btn btn-success"></td>
+          <td></td>
+        </tr>
+      </table>
+    </form>
+    {% if templates %}
+      <div id=spacer></div>
+      <table class="table table-condensed">
+        <tr id=headerblue><th>Mal</th><th>Type</th><th>Beskrivelse</th></tr>
+        {% for template in templates %}
+          <tr>
+            <td>{{ template.name }}</td>
+            <td>{% if template.datatype == "interval_start" %}intervallstart{% elif template.datatype == "individual_sprint" %}sprint{% else %}{{ template.datatype }}{% endif %}</td>
+            <td style="white-space: pre-line">{{ template.description or "" }}</td>
+          </tr>
+        {% endfor %}
+      </table>
+    {% else %}
+      <p>Det finnes ingen maler ennå. En admin må åpne Formatmaler først.</p>
+    {% endif %}
+  {% else %}
+    <table>
+      <tr>
+        <td id=headerblue>
+          Oppsett for arrangementet: <b>{{ event_format.name }}</b>
+          ({% if event_format.datatype == "interval_start" %}intervallstart{% elif event_format.datatype == "individual_sprint" %}sprint{% else %}{{ event_format.datatype }}{% endif %})
+        </td>
+      </tr>
+      <tr>
+        <td>
+          {% if origin.based_on %}
+            Basert på malen <b>{{ origin.based_on }}</b>{% if origin.changed %}, endret{% elif origin.changed is none %} (finnes ikke lenger med dette navnet under Formatmaler){% endif %}.
+          {% endif %}
+          Endringer her gjelder bare dette arrangementet.
+        </td>
+      </tr>
+    </table>
+
+    <div id=spacer></div>
+    <form action=/event_format method=post class="track-changes">
+      <input type="hidden" name="event_id" value="{{ event_id }}">
+      {% with c_format=event_format, show_name=False %}{% include "_format_fields.html" %}{% endwith %}
+      <label style="font-weight:normal">
+        <input type=checkbox name=confirm_delete_raceplan data-no-change>
+        Slett kjøreplan og startlister
+      </label>
+      (må krysses av om de finnes; oppsettet kan ikke endres når arrangementet har resultater)
+      <br>
+      <input type="submit" name=update_format value="  Lagre oppsett  " class="btn btn-default" data-save>
+    </form>
+
+    <div id=spacer></div>
+    <form action=/event_format method=post class="track-changes">
+      <input type="hidden" name="event_id" value="{{ event_id }}">
+      <table>
+        <tr>
+          <td colspan=3 id=headerblue>Bytt mal</td>
+        </tr>
+        <tr>
+          <td width=150>Ny mal</td>
+          <td>
+            <select name="template" class="form-control" required>
+              {% if not templates | selectattr("name", "equalto", origin.based_on) | list %}
+                {# The template the copy came from is gone: nothing is chosen yet. #}
+                <option value="" selected disabled>Velg mal</option>
+              {% endif %}
+              {% for template in templates %}
+                <option value="{{ template.name }}" {% if template.name == origin.based_on %}selected{% endif %}>{{ template.name }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td>Erstatter oppsettet over med en ny kopi av malen. Endringer gjort her går tapt.</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>
+            <label style="font-weight:normal">
+              <input type=checkbox name=confirm_delete_raceplan data-no-change>
+              Slett kjøreplan og startlister
+            </label>
+          </td>
+          <td>Må krysses av om kjøreplan eller startlister finnes. Malen kan ikke byttes når arrangementet har resultater.</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td><input type="submit" name=choose_template value="  Bytt mal  " class="btn btn-default" data-save></td>
+          <td></td>
+        </tr>
+      </table>
+    </form>
+
+    {% if is_admin %}
+    <div id=spacer></div>
+    <table>
+      <tr><td colspan=2 id=headerblue>Andre handlinger</td></tr>
+        <tr>
+          <td width=150>Lagre som ny mal</td>
+          <td>
+            <form action=/event_format method=post style="display:inline" class="track-changes">
+              <input type="hidden" name="event_id" value="{{ event_id }}">
+              <input type=text name=new_name value="" placeholder="Navn på den nye malen" required>
+              <input type="submit" name=save_as_template value="  Lagre som ny mal  " class="btn btn-default" data-save>
+            </form>
+            Lagrer oppsettet over som en ny mal under <a href="/settings">Formatmaler</a>. Eksisterende maler blir aldri overskrevet.
+            Fra malens side kan den eksporteres som JSON-fil.
+          </td>
+        </tr>
+    </table>
+    {% endif %}
+  {% endif %}
+{% endblock %}

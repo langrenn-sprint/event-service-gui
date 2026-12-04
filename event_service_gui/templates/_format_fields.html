@@ -1,9 +1,17 @@
-{# The fields of a competition format, for the settings page and the event page.
+{# The fields of a competition format, for Formatmaler and Rediger oppsett.
    Variables: c_format, and show_name (an editable name field). #}
+<style>
+  /* Grey on both pages; the page header styles follow the organiser's colours.
+     Dark text: white on light grey is too hard to read. */
+  .format-subheading { color: #333; background-color: lightgray; font-weight: bold; }
+</style>
                 <input type=hidden name=datatype value="{{ c_format.datatype }}">
                 <input type=hidden name=id value="{{ c_format.id }}">
                 <input type=hidden name=start_procedure value="{{ c_format.start_procedure }}">
                 <input type=hidden name=starting_order value="{{ c_format.starting_order }}">
+                <label style="font-weight:normal; display:block">Beskrivelse
+                  <textarea class="form-control" name=description rows=3 placeholder="Hva oppsettet passer til, og annet som er nyttig å vite">{{ c_format.description or "" }}</textarea>
+                </label>
                 <table>
                   <tr>
                     <td width=300>
@@ -42,13 +50,13 @@
               {% if c_format.datatype == "individual_sprint" %}
               <hr>
                 <details>
-                <summary id="headerblue" style="padding: 6px 8px; border-radius: 4px; margin: 8px 0; cursor:pointer; list-style:none; display:block;">
+                <summary class="format-subheading" style="padding: 6px 8px; border-radius: 4px; margin: 8px 0; cursor:pointer; list-style:none; display:block;">
                   &#9654; Rangerte klasser &ndash; konfigurasjon
                 </summary>
                 <div class="table-responsive">
                   <table class="table table-bordered table-condensed table-hover" style="background-color:#fff; margin-bottom:0;">
                     <thead>
-                      <tr id="headerblue">
+                      <tr class="format-subheading">
                         <th style="width:36px; text-align:center">#</th>
                         <th style="width:80px">Maks ant.</th>
                         <th style="width:200px">Runder</th>
@@ -100,7 +108,7 @@
               </details>
               <br>
               <details>
-                <summary id="headerblue" style="padding: 6px 8px; border-radius: 4px; margin: 8px 0; cursor:pointer; list-style:none; display:block;">
+                <summary class="format-subheading" style="padding: 6px 8px; border-radius: 4px; margin: 8px 0; cursor:pointer; list-style:none; display:block;">
                   &#9654; Ikke rangerte klasser &ndash; konfigurasjon
                 </summary>
               <table>

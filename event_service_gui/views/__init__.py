@@ -6,7 +6,10 @@ from .contestants import Contestants
 from .control import Control
 from .corrections import Corrections
 from .csv_list import CsvList
+from .event_format import EventFormat
 from .events import Events
+from .format_export import FormatExport
+from .format_template import FormatTemplate
 from .live import Live
 from .liveness import Ping, Ready
 from .login import Login
@@ -44,7 +47,10 @@ __all__ = [
     "Control",
     "Corrections",
     "CsvList",
+    "EventFormat",
     "Events",
+    "FormatExport",
+    "FormatTemplate",
     "Live",
     "Login",
     "Logout",
