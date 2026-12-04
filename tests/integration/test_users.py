@@ -5,12 +5,12 @@ GUI hides the "Brukere" menu link, rejects GET and POST /users with a clear
 message, and UserAdapter turns a 403 from user-service into a clear error.
 """
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient as _TestClient
-from aioresponses import aioresponses
+from .fake_http import FakeHttp
 from yarl import URL
 
 from event_service_gui.adapters import EventsAdapter, UserAdapter
@@ -34,22 +34,22 @@ def location(resp) -> tuple[str, dict]:
     return url.path, dict(url.query)
 
 
-def mock_user_service() -> aioresponses:
+def mock_user_service() -> FakeHttp:
     """Mock calls to user-service; calls to the test server pass through.
 
     Used after login, as login mocks user-service itself.
     """
-    return aioresponses(passthrough=["http://127.0.0.1"])
+    return FakeHttp(passthrough=["http://127.0.0.1"])
 
 
 @pytest.fixture
-def mocked() -> Iterator[aioresponses]:
+async def mocked() -> AsyncIterator[FakeHttp]:
     """Mocked user-service for the adapter tests, which do not log in."""
-    with mock_user_service() as m:
+    async with mock_user_service() as m:
         yield m
 
 
-def user_service_calls(mocked: aioresponses) -> list:
+def user_service_calls(mocked: FakeHttp) -> list:
     return [key for key in mocked.requests if str(key[1]).startswith(USERS_URL)]
 
 
@@ -101,7 +101,7 @@ async def test_users_page_rejected_for_other_roles(
     client: _TestClient, role: str
 ) -> None:
     await login(client, role)
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         resp = await client.get("/users", allow_redirects=False)
         assert resp.status == 303
         path, query = location(resp)
@@ -128,7 +128,7 @@ async def test_users_post_rejected_for_other_roles(
     client: _TestClient, role: str, form: dict
 ) -> None:
     await login(client, role)
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         resp = await client.post("/users", data=form, allow_redirects=False)
         assert resp.status == 303
         path, query = location(resp)
@@ -141,7 +141,7 @@ async def test_users_post_rejected_for_other_roles(
 @pytest.mark.integration
 async def test_users_page_admin(client: _TestClient) -> None:
     await login(client, "admin")
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.get(
             USERS_URL, payload=[{"id": "u1", "username": "kari", "role": "admin"}]
         )
@@ -172,7 +172,7 @@ async def test_users_page_shows_forbidden_from_user_service(
     client: _TestClient,
 ) -> None:
     await login(client, "admin")
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.get(USERS_URL, status=403)
         resp = await client.get("/users", allow_redirects=False)
         assert resp.status == 200
@@ -182,7 +182,7 @@ async def test_users_page_shows_forbidden_from_user_service(
 @pytest.mark.integration
 async def test_users_page_login_on_401_from_user_service(client: _TestClient) -> None:
     await login(client, "admin")
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.get(USERS_URL, status=401)
         resp = await client.get("/users", allow_redirects=False)
         assert resp.status == 303
@@ -192,7 +192,7 @@ async def test_users_page_login_on_401_from_user_service(client: _TestClient) ->
 @pytest.mark.integration
 async def test_users_page_error_from_user_service(client: _TestClient) -> None:
     await login(client, "admin")
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.get(USERS_URL, status=500)
         resp = await client.get("/users", allow_redirects=False)
         assert resp.status == 303
@@ -227,7 +227,7 @@ async def test_users_post_shows_forbidden_from_user_service(
     message: str,
 ) -> None:
     await login(client, "admin")
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         getattr(mocked, method)(url, status=403)
         resp = await client.post("/users", data=form, allow_redirects=False)
         assert resp.status == 303
@@ -238,7 +238,7 @@ async def test_users_post_shows_forbidden_from_user_service(
 
 
 @pytest.mark.integration
-async def test_adapter_create_user_forbidden(mocked: aioresponses) -> None:
+async def test_adapter_create_user_forbidden(mocked: FakeHttp) -> None:
     mocked.post(USERS_URL, status=403)
     with pytest.raises(web.HTTPForbidden) as e:
         await UserAdapter().create_user("token", "admin", "u", "p")
@@ -246,7 +246,7 @@ async def test_adapter_create_user_forbidden(mocked: aioresponses) -> None:
 
 
 @pytest.mark.integration
-async def test_adapter_delete_user_forbidden(mocked: aioresponses) -> None:
+async def test_adapter_delete_user_forbidden(mocked: FakeHttp) -> None:
     mocked.delete(f"{USERS_URL}/u1", status=403)
     with pytest.raises(web.HTTPForbidden) as e:
         await UserAdapter().delete_user("token", "u1")
@@ -254,7 +254,7 @@ async def test_adapter_delete_user_forbidden(mocked: aioresponses) -> None:
 
 
 @pytest.mark.integration
-async def test_adapter_get_all_users_forbidden(mocked: aioresponses) -> None:
+async def test_adapter_get_all_users_forbidden(mocked: FakeHttp) -> None:
     mocked.get(USERS_URL, status=403)
     with pytest.raises(web.HTTPForbidden) as e:
         await UserAdapter().get_all_users("token")
@@ -267,7 +267,7 @@ async def test_adapter_get_all_users_forbidden(mocked: aioresponses) -> None:
     [(401, "401 Unathorized - get_all_users"), (500, "Get users failed.")],
 )
 async def test_adapter_get_all_users_errors(
-    mocked: aioresponses, status: int, reason: str
+    mocked: FakeHttp, status: int, reason: str
 ) -> None:
     """An error is raised instead of returning an empty list."""
     mocked.get(USERS_URL, status=status)
@@ -277,7 +277,7 @@ async def test_adapter_get_all_users_errors(
 
 
 @pytest.mark.integration
-async def test_adapter_get_all_users(mocked: aioresponses) -> None:
+async def test_adapter_get_all_users(mocked: FakeHttp) -> None:
     users = [{"id": "u1", "username": "kari", "role": "admin"}]
     mocked.get(USERS_URL, payload=users)
     assert await UserAdapter().get_all_users("token") == users
