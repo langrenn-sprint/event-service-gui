@@ -686,10 +686,10 @@ async def test_templates_page_explains_itself(
 
 
 @pytest.mark.integration
-async def test_templates_page_search_filter_and_menu(
+async def test_templates_page_search_and_filter(
     admin: _TestClient, events_page: dict
 ) -> None:
-    """Search on name, filter on type, and a menu with a link to each format.
+    """Search on name and filter on type, over formats sorted on name.
 
     The filtering itself runs in the browser; this checks what it works on.
     """
@@ -701,16 +701,10 @@ async def test_templates_page_search_filter_and_menu(
     html = await (await admin.get("/settings")).text()
     assert "id=format-search" in html
     assert '<option value="interval_start">Intervallstart</option>' in html
-    # Sorted on name, ignoring case; each menu item links to its format:
-    links = [
-        html.index(f'<a href="#format-{i}">{name}</a>')
-        for i, name in [
-            ("f2", "Interval Start"),
-            ("f3", "Sprint A"),
-            ("f1", "sprint b"),
-        ]
-    ]
-    assert links == sorted(links)
+    # Sorted on name, ignoring case:
+    blocks = [html.index(f'id="format-{i}"') for i in ["f2", "f3", "f1"]]
+    assert blocks == sorted(blocks)
+    assert "format-menu" not in html
     assert (
         '<section class="format-block" id="format-f3" data-name="sprint a" '
         'data-type="individual_sprint">'
