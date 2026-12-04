@@ -219,7 +219,7 @@
           <p>MongoDB <span data-field="mongodb.version">{{ system.mongodb.version }}</span></p>
           <table class="table table-striped">
             <thead>
-              <tr><th>Database</th><th>Størrelse</th><th>Collection {{ info("En collection tilsvarer en tabell, f.eks. deltakere eller klasser.") }}</th><th>Antall dokumenter {{ info("Antall poster i hver collection, f.eks. antall deltakere. Nyttig for å sjekke at dataene er med etter en restore.", "left") }}</th></tr>
+              <tr><th>Database</th><th>Størrelse</th><th>Collection {{ info("En collection tilsvarer en tabell, f.eks. deltakere eller klasser.") }}</th><th>Antall dokumenter {{ info("Antall poster i hver collection, f.eks. antall deltakere. Nyttig for å sjekke at dataene er med etter en restore. Tallene er fra statusfila, som skrives hvert 30. sekund, så endringer de siste sekundene vises ikke før neste gang.", "left") }}</th></tr>
             </thead>
             <tbody id="databases-body">
               {% for db in system.mongodb.databases %}
