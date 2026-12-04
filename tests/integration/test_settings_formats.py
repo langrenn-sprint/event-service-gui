@@ -2,7 +2,9 @@
 
 Formats have their own names, and several can have the same datatype. "Last
 inn standardformater" creates the standard formats whose names don't exist
-yet and leaves the others as they are. A format can be copied under a new
+yet and leaves the others as they are. The standard formats are the files
+config/standard_formats/<datatype>/<name>.json, named after their type and
+file, e.g. "Sprint \u2013 steinar v2". A format can be copied under a new
 name, renamed, edited and deleted.
 
 The adapter talks to a fake competition-format-service.
@@ -17,17 +19,19 @@ from aiohttp import web
 from multidict import MultiDict
 
 from event_service_gui.adapters import CompetitionFormatAdapter
+from event_service_gui.adapters import competition_format_adapter
 from event_service_gui.adapters.competition_format_adapter import (
-    STANDARD_FORMAT_FILES,
+    STANDARD_FORMATS_DIR,
 )
 from event_service_gui.views.settings import copy_competition_format, format_from_form
 from event_service_gui.views.utils import load_standard_competition_formats
 
-CONFIG = Path("event_service_gui/config")
+DASH = "\u2013"
 
 
 def standard(file: str) -> dict:
-    return json.loads((CONFIG / file).read_text())
+    """A standard format file, e.g. "individual_sprint/kompakt.json"."""
+    return json.loads((STANDARD_FORMATS_DIR / file).read_text())
 
 
 class FakeCompetitionFormatService:
@@ -73,13 +77,32 @@ async def service(aiohttp_server, monkeypatch: pytest.MonkeyPatch):
 # --- Standard formats -------------------------------------------------------------
 
 
-def test_standard_formats_have_distinct_names() -> None:
-    """Existing events refer to "Individual Sprint" and "Interval Start"."""
+def test_standard_formats_are_named_after_type_and_file() -> None:
     formats = CompetitionFormatAdapter().get_standard_competition_formats()
-    names = [f["name"] for f in formats]
-    assert len(set(names)) == len(STANDARD_FORMAT_FILES)
-    assert {"Individual Sprint", "Interval Start"} <= set(names)
-    assert {f["datatype"] for f in formats} == {"individual_sprint", "interval_start"}
+    assert [(f["name"], f["datatype"]) for f in formats] == [
+        (f"Sprint {DASH} alle til finale", "individual_sprint"),
+        (f"Sprint {DASH} kompakt", "individual_sprint"),
+        (f"Sprint {DASH} steinar v2", "individual_sprint"),
+        (f"Intervallstart {DASH} standard", "interval_start"),
+    ]
+
+
+def test_standard_format_name_comes_from_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A name in the file is ignored; the folder must match the datatype."""
+    folder = tmp_path / "interval_start"
+    folder.mkdir()
+    (folder / "rask_15_s.json").write_text(
+        json.dumps({"name": "Noe annet", "datatype": "interval_start"})
+    )
+    monkeypatch.setattr(competition_format_adapter, "STANDARD_FORMATS_DIR", tmp_path)
+    formats = CompetitionFormatAdapter().get_standard_competition_formats()
+    assert [f["name"] for f in formats] == [f"Intervallstart {DASH} rask 15 s"]
+
+    (folder / "feil.json").write_text(json.dumps({"datatype": "individual_sprint"}))
+    with pytest.raises(Exception, match="has datatype individual_sprint"):
+        CompetitionFormatAdapter().get_standard_competition_formats()
 
 
 @pytest.mark.integration
@@ -99,7 +122,8 @@ async def test_load_standard_formats_keeps_existing(
     service: FakeCompetitionFormatService,
 ) -> None:
     """Only missing names are created; an edited standard format is kept."""
-    edited = standard("competition_format_sprint_steinar2.json")
+    edited = standard("individual_sprint/steinar_v2.json")
+    edited["name"] = f"Sprint {DASH} steinar v2"
     edited["time_between_heats"] = "00:09:00"
     edited_id = service.add(edited)
     service.add({**edited, "name": "Eget format"})
@@ -108,10 +132,11 @@ async def test_load_standard_formats_keeps_existing(
 
     assert service.formats[edited_id]["time_between_heats"] == "00:09:00"
     names = [f["name"] for f in service.formats.values()]
-    assert names.count("Individual Sprint") == 1
+    assert names.count(f"Sprint {DASH} steinar v2") == 1
     assert "Eget format" in names
-    assert len(names) == len(STANDARD_FORMAT_FILES) + 1
-    assert "Individual Sprint" not in informasjon
+    standard_count = len(CompetitionFormatAdapter().get_standard_competition_formats())
+    assert len(names) == standard_count + 1
+    assert "steinar" not in informasjon
 
     assert await load_standard_competition_formats("t") == (
         "Alle standardformatene finnes allerede."
@@ -123,7 +148,9 @@ async def test_load_standard_formats_keeps_existing(
 
 @pytest.mark.integration
 async def test_copy_format(service: FakeCompetitionFormatService) -> None:
-    original_id = service.add(standard("competition_format_individual_sprint.json"))
+    original_id = service.add(
+        {**standard("individual_sprint/kompakt.json"), "name": "Sprint kompakt"}
+    )
 
     informasjon = await copy_competition_format("t", original_id, "  Sprint lokal  ")
 
@@ -141,7 +168,9 @@ async def test_copy_format(service: FakeCompetitionFormatService) -> None:
 async def test_copy_format_needs_free_name(
     service: FakeCompetitionFormatService,
 ) -> None:
-    original_id = service.add(standard("competition_format_interval_start.json"))
+    original_id = service.add(
+        {**standard("interval_start/standard.json"), "name": "Interval Start"}
+    )
     with pytest.raises(Exception, match="navn"):
         await copy_competition_format("t", original_id, " ")
     with pytest.raises(web.HTTPBadRequest, match="already exist"):
@@ -182,7 +211,7 @@ def test_format_from_form_interval_start() -> None:
 
 
 def test_format_from_form_individual_sprint() -> None:
-    sprint = standard("competition_format_individual_sprint.json")
+    sprint = standard("individual_sprint/kompakt.json")
     form = MultiDict(
         {
             "id": "f1",

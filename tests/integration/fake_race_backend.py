@@ -26,7 +26,7 @@ EVENT_ID = "event-1"
 STARTLIST_ID = "startlist-1"
 RACECLASS = "G12"
 
-# Individual Sprint for 24 contestants, from competition_format_individual_sprint.json
+# Individual Sprint for 24 contestants, from config/standard_formats/individual_sprint/kompakt.json
 SPRINT_24 = {
     "no_of_heats": {
         "Q": {"A": 4},
