@@ -21,6 +21,10 @@ from event_service_gui.adapters import (
     TimeEventsAdapter,
     UserAdapter,
 )
+from event_service_gui.adapters.competition_format_adapter import (
+    NAME_SEPARATOR,
+    TYPE_LABELS,
+)
 from event_service_gui.adapters.login_errors import LoginExpiredError, is_login_error
 from event_service_gui.services import (
     RaceclassResultsService,
@@ -284,21 +288,26 @@ async def check_login_open(self) -> dict:
     return user
 
 
-async def load_standard_competition_formats(token: str) -> str:
-    """Create the standard competition formats whose names don't exist yet.
+async def get_format_templates(user: dict) -> list:
+    """Get the format templates (formatmaler), sorted on name.
 
-    Existing formats are left as they are, also when they have been edited.
+    The templates from the files in config/standard_formats are created when
+    they are missing, so they are always there. Only admin may create
+    templates in competition-format-service, so this happens when admin
+    reads the list; other users get the list as it is.
     """
     adapter = CompetitionFormatAdapter()
-    existing = {c["name"] for c in await adapter.get_competition_formats(token)}
-    created = []
-    for standard_format in adapter.get_standard_competition_formats():
-        if standard_format["name"] not in existing:
-            await adapter.create_competition_format(token, standard_format)
-            created.append(standard_format["name"])
-    if not created:
-        return "Alle standardformatene finnes allerede."
-    return f"Lastet inn standardformat: {', '.join(created)}."
+    templates = await adapter.get_competition_formats(user["token"])
+    if user.get("role") == ADMIN_ROLE:
+        names = {t["name"] for t in templates}
+        missing = [
+            f for f in adapter.get_standard_competition_formats() if f["name"] not in names
+        ]
+        for standard_format in missing:
+            await adapter.create_competition_format(user["token"], standard_format)
+        if missing:
+            templates = await adapter.get_competition_formats(user["token"])
+    return sorted(templates, key=lambda t: t["name"].casefold())
 
 
 def get_display_style(start_time: str, event: dict) -> str:
@@ -409,8 +418,8 @@ async def get_event(token: str, event_id: str) -> dict:
         logging.debug(f"get_event {event_id}")
         event = await EventsAdapter().get_event(token, event_id)
         # Code branches on the format's datatype, never on its name:
-        competition_format = await EventsAdapter().get_competition_format(token, event)
-        event["datatype"] = competition_format.get("datatype", "")
+        event_format = await EventsAdapter().get_event_format(token, event_id)
+        event["datatype"] = event_format.get("datatype", "")
 
     return event
 
@@ -1244,14 +1253,9 @@ async def edit_event_format(
 ) -> str:
     """Save the edited copy of the event's format (guarded).
 
-    For an event with its own copy, based_on is left out, so event-service
-    keeps where the copy came from. An older event without a copy uses the
-    global format with its name; editing it gives the event its own copy,
-    based on that format.
+    based_on is left out, so event-service keeps where the copy came from.
     """
     edited_format = {k: v for k, v in edited_format.items() if k != "based_on"}
-    if not await EventsAdapter().get_event_format(token, event_id):
-        edited_format["based_on"] = edited_format["name"]
     informasjon = await apply_event_format(
         token, event_id, edited_format, confirmed=confirmed
     )
@@ -1268,9 +1272,9 @@ async def save_event_format_as_template(token: str, event: dict, new_name: str) 
     if any(c["name"] == new_name for c in await adapter.get_competition_formats(token)):
         msg = f"Navnet {new_name} er i bruk. Velg et annet navn på malen."
         raise Exception(msg)
-    event_format = await EventsAdapter().get_competition_format(token, event)
+    event_format = await EventsAdapter().get_event_format(token, event["id"])
     if not event_format:
-        msg = "Arrangementet har ikke noe format å lagre som mal."
+        msg = "Arrangementet har ikke noe oppsett å lagre som mal."
         raise Exception(msg)
     template = {k: v for k, v in event_format.items() if k not in {"id", "based_on"}}
     template["name"] = new_name
@@ -1278,15 +1282,16 @@ async def save_event_format_as_template(token: str, event: dict, new_name: str) 
     return f"Formatet er lagret som ny mal: {new_name}."
 
 
-# Fields that tell a copy from its template; the rest are the settings:
-NOT_SETTINGS = {"id", "name", "based_on"}
+# Fields that tell a copy from its template, and the description, which
+# documents the format; the rest are the settings:
+NOT_SETTINGS = {"id", "name", "based_on", "description"}
 
 
 async def get_format_origin(token: str, event_format: dict) -> dict:
     """Tell which template the event's copy came from, and if it was changed.
 
-    changed is None when it can't be told: the copy is from before based_on
-    was stored, or the template has been renamed or deleted since.
+    changed is None when it can't be told: the template has been renamed or
+    deleted since.
     """
     based_on = event_format.get("based_on")
     if not based_on:
@@ -1358,6 +1363,7 @@ def format_from_form(form: Any) -> dict:
     request_body = {
         "id": str(form["id"]),
         "name": str(form["name"]).strip(),
+        "description": str(form.get("description", "")).strip() or None,
         "datatype": str(form["datatype"]),
         "starting_order": str(form["starting_order"]),
         "start_procedure": str(form["start_procedure"]),
@@ -1421,25 +1427,35 @@ def get_config_from_form(form: dict, rank_type: str) -> list:
     return race_settings
 
 
-async def get_event_format_info(token: str, event: dict) -> tuple[dict, bool, dict]:
-    """Return the event's format, whether it is its own copy, and its origin.
+async def get_event_format_info(token: str, event_id: str) -> tuple[dict, dict]:
+    """Return the event's own format ({} if none chosen yet) and its origin."""
+    event_format = await EventsAdapter().get_event_format(token, event_id)
+    origin = await get_format_origin(token, event_format) if event_format else {}
+    return event_format, origin
 
-    An older event without its own copy shows the global format with its
-    name; saving it gives the event its own copy.
+
+# Fields that aren't stored in a standard format file: the name comes from
+# the file name, and id and based_on belong to the stored template or copy.
+NOT_IN_FORMAT_FILE = {"id", "name", "based_on"}
+
+
+def format_file(c_format: dict) -> tuple[str, str, str]:
+    """Return (folder, file name, JSON text) of a format as a standard format file.
+
+    Saved as config/standard_formats/<folder>/<file name>, it is loaded as a
+    template named "<type>, an en dash and <file stem>"; the suggested file name gives the
+    same name as the format when it already has that form.
     """
-    event_format = await EventsAdapter().get_event_format(token, event["id"])
-    own_copy = bool(event_format)
-    if not own_copy:
-        event_format = await EventsAdapter().get_competition_format(token, event)
-    origin = await get_format_origin(token, event_format) if own_copy else {}
-    return event_format, own_copy, origin
-
-
-def get_missing_standard_formats(competition_formats: list) -> list[str]:
-    """Return the names of the standard formats that aren't templates yet."""
-    names = {c["name"] for c in competition_formats}
-    return [
-        f["name"]
-        for f in CompetitionFormatAdapter().get_standard_competition_formats()
-        if f["name"] not in names
-    ]
+    folder = c_format["datatype"]
+    name = c_format.get("name", "")
+    prefix = f"{TYPE_LABELS.get(folder, '')}{NAME_SEPARATOR}"
+    name = name.removeprefix(prefix)
+    stem = re.sub(r"[^\w]+", "_", name.strip().lower()).strip("_") or "format"
+    content = {
+        k: v
+        for k, v in c_format.items()
+        if k not in NOT_IN_FORMAT_FILE and not (k == "description" and not v)
+    }
+    for race_config in content.get("race_config_ranked", []):
+        race_config.pop("next_race_desc", None)  # shown on the page, not stored
+    return folder, f"{stem}.json", json.dumps(content, indent=2, ensure_ascii=False) + "\n"

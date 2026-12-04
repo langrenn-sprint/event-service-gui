@@ -1,8 +1,8 @@
-"""Integration test cases for the named competition formats on the settings page (#235).
+"""Integration test cases for the format templates (formatmaler).
 
-Formats have their own names, and several can have the same datatype. "Last
-inn standardformater" creates the standard formats whose names don't exist
-yet and leaves the others as they are. The standard formats are the files
+Templates have their own names, and several can have the same datatype. The
+templates from the files are created when admin reads the list and they are
+missing; the others are left as they are. The standard formats are the files
 config/standard_formats/<datatype>/<name>.json, named after their type and
 file, e.g. "Sprint \u2013 steinar v2". A format can be copied under a new
 name, renamed, edited and deleted.
@@ -21,10 +21,17 @@ from multidict import MultiDict
 from event_service_gui.adapters import CompetitionFormatAdapter
 from event_service_gui.adapters import competition_format_adapter
 from event_service_gui.adapters.competition_format_adapter import (
+    NAME_SEPARATOR,
     STANDARD_FORMATS_DIR,
+    TYPE_LABELS,
 )
-from event_service_gui.views.settings import copy_competition_format, format_from_form
-from event_service_gui.views.utils import load_standard_competition_formats
+from event_service_gui.views.settings import copy_competition_format
+from event_service_gui.views.utils import (
+    add_qualification_texts,
+    format_file,
+    format_from_form,
+    get_format_templates,
+)
 
 DASH = "\u2013"
 
@@ -105,30 +112,33 @@ def test_standard_format_name_comes_from_the_file(
         CompetitionFormatAdapter().get_standard_competition_formats()
 
 
+ADMIN = {"token": "t", "role": "admin"}
+
+
 @pytest.mark.integration
-async def test_load_standard_formats_into_empty_service(
+async def test_file_templates_created_in_empty_service(
     service: FakeCompetitionFormatService,
 ) -> None:
-    informasjon = await load_standard_competition_formats("t")
-    names = sorted(f["name"] for f in service.formats.values())
-    assert names == sorted(
+    templates = await get_format_templates(ADMIN)
+    standard_names = sorted(
         f["name"] for f in CompetitionFormatAdapter().get_standard_competition_formats()
     )
-    assert "Lastet inn standardformat" in informasjon
+    assert sorted(f["name"] for f in service.formats.values()) == standard_names
+    assert [t["name"] for t in templates] == sorted(standard_names, key=str.casefold)
 
 
 @pytest.mark.integration
-async def test_load_standard_formats_keeps_existing(
+async def test_file_templates_keep_existing(
     service: FakeCompetitionFormatService,
 ) -> None:
-    """Only missing names are created; an edited standard format is kept."""
+    """Only missing names are created; an edited file template is kept."""
     edited = standard("individual_sprint/steinar_v2.json")
     edited["name"] = f"Sprint {DASH} steinar v2"
     edited["time_between_heats"] = "00:09:00"
     edited_id = service.add(edited)
     service.add({**edited, "name": "Eget format"})
 
-    informasjon = await load_standard_competition_formats("t")
+    await get_format_templates(ADMIN)
 
     assert service.formats[edited_id]["time_between_heats"] == "00:09:00"
     names = [f["name"] for f in service.formats.values()]
@@ -136,11 +146,10 @@ async def test_load_standard_formats_keeps_existing(
     assert "Eget format" in names
     standard_count = len(CompetitionFormatAdapter().get_standard_competition_formats())
     assert len(names) == standard_count + 1
-    assert "steinar" not in informasjon
 
-    assert await load_standard_competition_formats("t") == (
-        "Alle standardformatene finnes allerede."
-    )
+    before = dict(service.formats)
+    await get_format_templates(ADMIN)
+    assert service.formats == before  # nothing more to create
 
 
 # --- Copy -------------------------------------------------------------------------
@@ -200,6 +209,7 @@ def test_format_from_form_interval_start() -> None:
     assert format_from_form(form) == {
         "id": "f1",
         "name": "Intervallstart 15 s",
+        "description": None,  # no description in the form, or an empty one
         "datatype": "interval_start",
         "starting_order": "Draw",
         "start_procedure": "Interval Start",
@@ -252,3 +262,81 @@ def test_format_from_form_individual_sprint() -> None:
         "race_config_non_ranked",
     ]:
         assert result[key] == sprint[key]
+
+
+# --- Export as a standard format file ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "file",
+    sorted(
+        p.relative_to(STANDARD_FORMATS_DIR)
+        for p in STANDARD_FORMATS_DIR.glob("*/*.json")
+    ),
+)
+def test_exported_standard_format_round_trips(
+    file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exporting a file-based template gives its file back: same folder, name, content.
+
+    Saved in a standard formats folder, the export loads as the same template.
+    """
+    template = {
+        **standard(str(file)),
+        "id": "t1",
+        "name": f"{TYPE_LABELS[file.parent.name]}{NAME_SEPARATOR}{file.stem.replace('_', ' ')}",
+    }
+    folder, file_name, text = format_file(template)
+    assert (folder, file_name) == (file.parent.name, file.name)
+    assert json.loads(text) == standard(str(file))
+    assert text.endswith("}\n")
+
+    (tmp_path / folder).mkdir()
+    (tmp_path / folder / file_name).write_text(text)
+    monkeypatch.setattr(competition_format_adapter, "STANDARD_FORMATS_DIR", tmp_path)
+    [loaded] = CompetitionFormatAdapter().get_standard_competition_formats()
+    assert loaded == {k: v for k, v in template.items() if k != "id"}
+
+
+@pytest.mark.parametrize(
+    ("name", "file_name"),
+    [
+        (f"Sprint {DASH} steinar v2", "steinar_v2.json"),
+        ("Sprint Lyn: 2026!", "sprint_lyn_2026.json"),
+        ("Østlandet åpent", "østlandet_åpent.json"),
+        (" ", "format.json"),
+    ],
+)
+def test_exported_file_name(name: str, file_name: str) -> None:
+    """The file name is the name without the type prefix, as a safe file name."""
+    template = {**standard("individual_sprint/kompakt.json"), "id": "t1", "name": name}
+    assert format_file(template)[1] == file_name
+
+
+def test_export_event_copy() -> None:
+    """An event's copy exports without id, name, based_on and page-only texts."""
+    copy = {
+        **standard("interval_start/standard.json"),
+        "id": "c1",
+        "name": "Intervallstart lokal",
+        "based_on": f"Intervallstart {DASH} standard",
+        "description": "Justert for Lyn.",
+    }
+    folder, file_name, text = format_file(copy)
+    assert (folder, file_name) == ("interval_start", "intervallstart_lokal.json")
+    content = json.loads(text)
+    assert content == {
+        **standard("interval_start/standard.json"),
+        "description": "Justert for Lyn.",
+    }
+
+    sprint = {
+        **standard("individual_sprint/kompakt.json"),
+        "id": "c2",
+        "name": "x",
+        "description": None,
+    }
+    add_qualification_texts(sprint)
+    content = json.loads(format_file(sprint)[2])
+    assert "description" not in content  # no empty description in the file
+    assert all("next_race_desc" not in c for c in content["race_config_ranked"])

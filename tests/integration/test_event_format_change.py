@@ -1,8 +1,10 @@
-"""Integration test cases for the event's own copy of its format (#235).
+"""Integration test cases for the event's own format and the format templates.
 
-A new event gets its own copy of the chosen format (PUT
-/events/{id}/format), so editing the format on the settings page doesn't
-change it. Changing the event's format is
+A new event gets its own copy of the chosen template (formatmal) with PUT
+/events/{id}/format; all edits under "Rediger oppsett" change only that
+copy, and admin can save it as a new template. Formatmaler (admin only) has
+the templates; those from the files in config/standard_formats are created
+when missing. Changing or editing the event's format is
 - allowed before the raceplan,
 - with a raceplan, startlists or next-race templates, only after the user has
   confirmed that they are deleted,
@@ -26,7 +28,7 @@ from event_service_gui.adapters import (
     TimeEventsAdapter,
 )
 from event_service_gui.views import tasks
-from event_service_gui.views.utils import change_event_format
+from event_service_gui.views.utils import change_event_format, get_format_templates
 
 from .test_system_status import login
 
@@ -245,6 +247,7 @@ async def admin(client: _TestClient) -> _TestClient:
 async def test_create_event_copies_format(
     admin: _TestClient, backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The new event gets its own copy of the chosen template."""
     created = []
 
     async def create_event(self, token, event):  # noqa: ANN001, ANN202
@@ -269,36 +272,10 @@ async def test_create_event_copies_format(
     )
     assert resp.status == web.HTTPSeeOther.status_code
     assert URL(resp.headers["Location"]).path == "/tasks"
-    assert created[0]["competition_format"] == "Sprint kompakt"
+    # The name is set from the copy, by event-service:
+    assert "competition_format" not in created[0]
     assert backend.calls == ["copy Sprint kompakt"]
-
-
-@pytest.mark.integration
-async def test_change_format_on_events_page(
-    admin: _TestClient, backend: FakeBackend
-) -> None:
-    """Without confirmation the user gets the reason, and nothing is changed."""
-    backend.raceplans = [{"id": "rp1"}]
-    data = {
-        "change_format": "1",
-        "event_id": EVENT_ID,
-        "new_competition_format": "Sprint kompakt",
-    }
-
-    resp = await admin.post("/events", data=data, allow_redirects=False)
-    assert resp.status == web.HTTPSeeOther.status_code
-    assert "Bekreft" in URL(resp.headers["Location"]).query["informasjon"]
-    assert backend.calls == []
-
-    resp = await admin.post(
-        "/events",
-        data={**data, "confirm_delete_raceplan": "on"},
-        allow_redirects=False,
-    )
-    query = URL(resp.headers["Location"]).query
-    assert query["event_id"] == EVENT_ID
-    assert query["informasjon"].startswith("Formatet er byttet til Sprint kompakt.")
-    assert backend.calls == ["copy Sprint kompakt", "delete raceplans"]
+    assert backend.event_format == {**SPRINT, "based_on": "Sprint kompakt"}
 
 
 def kompakt() -> dict:
@@ -313,7 +290,11 @@ def kompakt() -> dict:
 
 @pytest.fixture
 def events_page(monkeypatch: pytest.MonkeyPatch) -> dict:
-    """The event page's backend: event, its copy (or none) and the templates."""
+    """The pages' backend: event, its copy ({} if none) and the templates.
+
+    Templates created in competition-format-service (the file-based ones,
+    when admin reads the list) are added to "templates" and "created".
+    """
     page = {
         "event": {
             "id": EVENT_ID,
@@ -322,8 +303,12 @@ def events_page(monkeypatch: pytest.MonkeyPatch) -> dict:
             "timezone": "Europe/Oslo",
             "organiser": "Lyn",
         },
-        "copy": {**kompakt(), "based_on": "Sprint kompakt"},
-        "templates": [kompakt(), {"id": "f2", "name": "Interval Start"}],
+        "copy": {**kompakt(), "based_on": "Sprint kompakt", "description": "Kort."},
+        "templates": [
+            kompakt(),
+            {"id": "f2", "name": "Interval Start", "datatype": "interval_start"},
+        ],
+        "created": [],
     }
 
     async def get_event(self, token, event_id):  # noqa: ANN001, ANN202
@@ -333,10 +318,15 @@ def events_page(monkeypatch: pytest.MonkeyPatch) -> dict:
         return page["copy"]
 
     async def get_competition_formats(self, token):  # noqa: ANN001, ANN202
-        return page["templates"]
+        return list(page["templates"])
 
     async def get_by_name(self, token, name):  # noqa: ANN001, ANN202
         return next((t for t in page["templates"] if t["name"] == name), {})
+
+    async def create(self, token, body):  # noqa: ANN001, ANN202
+        page["created"].append(body)
+        page["templates"].append({**body, "id": f"new{len(page['created'])}"})
+        return "201"
 
     monkeypatch.setattr(EventsAdapter, "get_event", get_event)
     monkeypatch.setattr(EventsAdapter, "get_event_format", get_event_format)
@@ -346,174 +336,21 @@ def events_page(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(
         CompetitionFormatAdapter, "get_competition_format_by_name", get_by_name
     )
+    monkeypatch.setattr(CompetitionFormatAdapter, "create_competition_format", create)
     return page
 
 
 @pytest.mark.integration
-async def test_events_page_shows_format_change(
+async def test_events_page_links_to_rediger_oppsett(
     admin: _TestClient, events_page: dict
 ) -> None:
-    """The format name is read-only; "Bytt format" lists the formats."""
-    resp = await admin.get(f"/events?event_id={EVENT_ID}")
-    assert resp.status == 200  # noqa: PLR2004
-    html = await resp.text()
+    """The event page shows the format name and links to Rediger oppsett."""
+    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
     assert "<b>Sprint kompakt</b>" in html
+    assert f'<a href="/event_format?event_id={EVENT_ID}">Rediger oppsett</a>' in html
     assert "name=competition_format " not in html  # the update keeps the name
-    assert 'name=change_format value="  Bytt format  "' in html
-    assert '<option value="Sprint kompakt" selected>' in html
-    assert '<option value="Interval Start" >' in html
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    ("copy_change", "expected"),
-    [
-        ({}, "Basert på <b>Sprint kompakt</b>."),
-        (
-            {"time_between_heats": "00:09:00"},
-            "Basert på <b>Sprint kompakt</b>, endret.",
-        ),
-        ({"based_on": "Slettet mal"}, "Basert på <b>Slettet mal</b> (finnes ikke"),
-        ({"based_on": None}, "ikke lagret hvilken mal"),
-    ],
-)
-async def test_events_page_shows_format_origin(
-    admin: _TestClient, events_page: dict, copy_change: dict, expected: str
-) -> None:
-    events_page["copy"] |= copy_change
-    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
-    assert expected in html
-    assert ("endret" in html) == ("endret" in expected)
-    # The copy's fields, without an editable name, and "Lagre som ny mal":
-    assert 'name=update_format value="  Lagre formatet  "' in html
-    assert 'name=time_between_heats value="' in html
-    assert 'type=hidden name=name value="Sprint kompakt"' in html
-    assert 'name=save_as_template value="  Lagre som ny mal  "' in html
-
-
-@pytest.mark.integration
-async def test_events_page_without_own_copy(
-    admin: _TestClient, events_page: dict
-) -> None:
-    """An older event shows the global format; saving gives it its own copy."""
-    events_page["copy"] = {}
-    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
-    assert "har ingen egen kopi" in html
-    assert 'name=update_format value="  Lagre formatet  "' in html
-
-
-def edit_form(c_format: dict, **extra: str) -> dict:
-    """The event page's format form, as the browser posts it."""
-    form = {
-        "update_format": "1",
-        "event_id": EVENT_ID,
-        "id": c_format["id"],
-        "name": c_format["name"],
-        "datatype": c_format["datatype"],
-        "starting_order": c_format["starting_order"],
-        "start_procedure": c_format["start_procedure"],
-        "time_between_groups": c_format["time_between_groups"],
-        "time_between_rounds": c_format["time_between_rounds"],
-        "time_between_heats": c_format["time_between_heats"],
-        "max_no_of_contestants_in_raceclass": str(
-            c_format["max_no_of_contestants_in_raceclass"]
-        ),
-        "max_no_of_contestants_in_race": str(c_format["max_no_of_contestants_in_race"]),
-        "rounds_ranked_classes": str(c_format["rounds_ranked_classes"]),
-        "rounds_non_ranked_classes": str(c_format["rounds_non_ranked_classes"]),
-        "ranked_new_max_no_of_contestants": "",
-        "non_ranked_new_max_no_of_contestants": "",
-    }
-    for rank_type in ["ranked", "non_ranked"]:
-        for i, race_config in enumerate(c_format[f"race_config_{rank_type}"], 1):
-            form[f"{rank_type}_{i}_max_no_of_contestants"] = str(
-                race_config["max_no_of_contestants"]
-            )
-            for key in ["rounds", "no_of_heats", "from_to"]:
-                form[f"{rank_type}_{i}_{key}"] = str(race_config[key])
-    return form | extra
-
-
-@pytest.mark.integration
-async def test_edit_event_format(
-    admin: _TestClient, events_page: dict, backend: FakeBackend
-) -> None:
-    """The edited copy is saved without based_on, which event-service keeps."""
-    data = edit_form(events_page["copy"], time_between_heats="00:09:00")
-    resp = await admin.post("/events", data=data, allow_redirects=False)
-    query = URL(resp.headers["Location"]).query
-    assert query["informasjon"] == "Formatet for arrangementet er lagret."
-    assert backend.calls == ["copy Sprint kompakt"]
-    assert backend.event_format is not None
-    assert backend.event_format["time_between_heats"] == "00:09:00"
-    assert "based_on" not in backend.event_format
-    assert backend.event_format["race_config_ranked"] == kompakt()["race_config_ranked"]
-
-
-@pytest.mark.integration
-async def test_edit_event_format_is_guarded(
-    admin: _TestClient, events_page: dict, backend: FakeBackend
-) -> None:
-    """Editing the copy has the same guard as changing the format."""
-    backend.raceplans = [{"id": "rp1"}]
-    data = edit_form(events_page["copy"], time_between_heats="00:09:00")
-    resp = await admin.post("/events", data=data, allow_redirects=False)
-    assert "Bekreft" in URL(resp.headers["Location"]).query["informasjon"]
-    assert backend.calls == []
-
-    backend.time_events = [FINISH]
-    data["confirm_delete_raceplan"] = "on"
-    resp = await admin.post("/events", data=data, allow_redirects=False)
-    assert "har resultater" in URL(resp.headers["Location"]).query["informasjon"]
-    assert backend.calls == []
-
-
-@pytest.mark.integration
-async def test_edit_event_format_without_own_copy(
-    admin: _TestClient, events_page: dict, backend: FakeBackend
-) -> None:
-    """An older event gets its own copy, based on the format with its name."""
-    events_page["copy"] = {}
-    await admin.post("/events", data=edit_form(kompakt()), allow_redirects=False)
-    assert backend.event_format is not None
-    assert backend.event_format["based_on"] == "Sprint kompakt"
-
-
-@pytest.mark.integration
-async def test_save_event_format_as_template(
-    admin: _TestClient, events_page: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    created = []
-
-    async def create(self, token, body):  # noqa: ANN001, ANN202
-        created.append(body)
-        return "201"
-
-    async def get_competition_format(self, token, event):  # noqa: ANN001, ANN202
-        return events_page["copy"]
-
-    monkeypatch.setattr(CompetitionFormatAdapter, "create_competition_format", create)
-    monkeypatch.setattr(EventsAdapter, "get_competition_format", get_competition_format)
-    events_page["copy"]["time_between_heats"] = "00:09:00"
-    data = {"save_as_template": "1", "event_id": EVENT_ID}
-
-    # A taken name is refused; nothing is overwritten:
-    resp = await admin.post(
-        "/events", data={**data, "new_name": "Sprint kompakt"}, allow_redirects=False
-    )
-    assert "er i bruk" in URL(resp.headers["Location"]).query["informasjon"]
-    assert created == []
-
-    resp = await admin.post(
-        "/events", data={**data, "new_name": " Sprint Lyn "}, allow_redirects=False
-    )
-    query = URL(resp.headers["Location"]).query
-    assert query["informasjon"] == "Formatet er lagret som ny mal: Sprint Lyn."
-    assert len(created) == 1
-    assert created[0]["name"] == "Sprint Lyn"
-    assert created[0]["time_between_heats"] == "00:09:00"
-    assert "id" not in created[0]
-    assert "based_on" not in created[0]
+    for gone in ["change_format", "update_format", "save_as_template"]:
+        assert gone not in html
 
 
 @pytest.mark.integration
@@ -552,50 +389,225 @@ async def test_update_event_keeps_the_format_name(
     assert updates[0]["competition_format"] == "Sprint kompakt"
 
 
+# --- Rediger oppsett ---------------------------------------------------------------
+
+
+def edit_form(c_format: dict, **extra: str) -> dict:
+    """The format form on Rediger oppsett, as the browser posts it."""
+    form = {
+        "update_format": "1",
+        "event_id": EVENT_ID,
+        "id": c_format["id"],
+        "name": c_format["name"],
+        "description": c_format.get("description") or "",
+        "datatype": c_format["datatype"],
+        "starting_order": c_format["starting_order"],
+        "start_procedure": c_format["start_procedure"],
+        "time_between_groups": c_format["time_between_groups"],
+        "time_between_rounds": c_format["time_between_rounds"],
+        "time_between_heats": c_format["time_between_heats"],
+        "max_no_of_contestants_in_raceclass": str(
+            c_format["max_no_of_contestants_in_raceclass"]
+        ),
+        "max_no_of_contestants_in_race": str(c_format["max_no_of_contestants_in_race"]),
+        "rounds_ranked_classes": str(c_format["rounds_ranked_classes"]),
+        "rounds_non_ranked_classes": str(c_format["rounds_non_ranked_classes"]),
+        "ranked_new_max_no_of_contestants": "",
+        "non_ranked_new_max_no_of_contestants": "",
+    }
+    for rank_type in ["ranked", "non_ranked"]:
+        for i, race_config in enumerate(c_format[f"race_config_{rank_type}"], 1):
+            form[f"{rank_type}_{i}_max_no_of_contestants"] = str(
+                race_config["max_no_of_contestants"]
+            )
+            for key in ["rounds", "no_of_heats", "from_to"]:
+                form[f"{rank_type}_{i}_{key}"] = str(race_config[key])
+    return form | extra
+
+
+OPPSETT = f"/event_format?event_id={EVENT_ID}"
+
+
+async def post_oppsett(client: _TestClient, data: dict) -> str:
+    """Post to Rediger oppsett and return the message it redirects with."""
+    resp = await client.post("/event_format", data=data, allow_redirects=False)
+    assert resp.status == web.HTTPSeeOther.status_code
+    location = URL(resp.headers["Location"])
+    assert location.path == "/event_format"
+    assert location.query["event_id"] == EVENT_ID
+    return location.query["informasjon"]
+
+
 @pytest.mark.integration
-async def test_settings_delete_confirmation_escapes_the_name(
-    admin: _TestClient, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("copy_change", "expected"),
+    [
+        ({}, "Basert på malen <b>Sprint kompakt</b>."),
+        (
+            {"time_between_heats": "00:09:00"},
+            "Basert på malen <b>Sprint kompakt</b>, endret.",
+        ),
+        ({"description": "Endret bare beskrivelsen."}, "<b>Sprint kompakt</b>."),
+        ({"based_on": "Slettet mal"}, "<b>Slettet mal</b> (finnes ikke"),
+    ],
+)
+async def test_rediger_oppsett_shows_the_copy(
+    admin: _TestClient, events_page: dict, copy_change: dict, expected: str
 ) -> None:
-    """A format name is text in the confirm dialog, never code."""
-    name = """Sprint '); alert(1); //" <b>"""
-
-    async def get_competition_formats(self, token):  # noqa: ANN001, ANN202
-        return [{"id": "f1", "name": name, "datatype": "interval_start"}]
-
-    monkeypatch.setattr(
-        CompetitionFormatAdapter, "get_competition_formats", get_competition_formats
-    )
-    resp = await admin.get("/settings")
-    assert resp.status == 200  # noqa: PLR2004
-    html = await resp.text()
-    start = html.index("onsubmit='") + len("onsubmit='")
-    handler = html[start : html.index("'", start)]
-    assert handler.startswith('return confirm("Slette formatet Sprint \\u0027);')
-    assert "<b>" not in handler
-    assert handler.endswith('");')
+    """The copy's fields, a read-only name, where it came from, the description."""
+    events_page["copy"] |= copy_change
+    html = await (await admin.get(OPPSETT)).text()
+    assert expected in html
+    # "endret" is about the settings; the description documents the format:
+    assert ("endret" in html) == ("endret" in expected)
+    assert 'type=hidden name=name value="Sprint kompakt"' in html
+    assert 'name=time_between_heats value="' in html
+    assert ">" + events_page["copy"]["description"] + "</textarea>" in html
+    assert (
+        'name=update_format value="  Lagre oppsett  " class="btn btn-default" data-save>'
+    ) in html
+    assert '<form action=/event_format method=post class="track-changes">' in html
+    assert "name=confirm_delete_raceplan data-no-change>" in html
+    assert (
+        'name=choose_template value="  Bytt mal  " class="btn btn-default" data-save>'
+    ) in html
+    # Like a template's page, in the event pages' colour; Bytt mal on its own:
+    assert "<td colspan=3 id=headerblue>Bytt mal</td>" in html
+    assert "<td colspan=2 id=headerblue>Andre handlinger</td>" in html
+    assert html.index("Bytt mal</td>") < html.index("Andre handlinger</td>")
 
 
 @pytest.mark.integration
-async def test_ranked_configs_shown_without_non_ranked(
+async def test_rediger_oppsett_first_time(
     admin: _TestClient, events_page: dict, backend: FakeBackend
 ) -> None:
-    """The ranked configs don't depend on the non-ranked ones, and the format
-    can be saved with no non-ranked configs."""
+    """Without a copy, the event chooses a template, which is copied to it."""
+    events_page["copy"] = {}
+    events_page["templates"][0]["description"] = "Passer for små klasser."
+    html = await (await admin.get(OPPSETT)).text()
+    assert "Velg oppsett" in html
+    assert '<option value="Sprint kompakt">' in html
+    assert "Passer for små klasser." in html
+    assert "update_format" not in html
+
+    informasjon = await post_oppsett(
+        admin,
+        {"choose_template": "1", "event_id": EVENT_ID, "template": "Sprint kompakt"},
+    )
+    assert informasjon == "Formatet er byttet til Sprint kompakt."
+    assert backend.calls == ["copy Sprint kompakt"]
+
+
+@pytest.mark.integration
+async def test_rediger_oppsett_saves_the_copy(
+    admin: _TestClient, events_page: dict, backend: FakeBackend
+) -> None:
+    """Edits go to the event's copy only, without based_on (event-service keeps it)."""
+    data = edit_form(
+        events_page["copy"], time_between_heats="00:09:00", description=" Ny tekst. "
+    )
+    informasjon = await post_oppsett(admin, data)
+    assert informasjon == "Formatet for arrangementet er lagret."
+    assert backend.calls == ["copy Sprint kompakt"]  # stored as the event's copy
+    assert backend.event_format is not None
+    assert backend.event_format["time_between_heats"] == "00:09:00"
+    assert backend.event_format["description"] == "Ny tekst."
+    assert "based_on" not in backend.event_format
+    assert backend.event_format["race_config_ranked"] == kompakt()["race_config_ranked"]
+    assert events_page["created"] == []  # no template is changed or created
+
+
+@pytest.mark.integration
+async def test_rediger_oppsett_is_guarded(
+    admin: _TestClient, events_page: dict, backend: FakeBackend
+) -> None:
+    """Editing has the same guard as changing the template."""
+    backend.raceplans = [{"id": "rp1"}]
+    data = edit_form(events_page["copy"], time_between_heats="00:09:00")
+    assert "Bekreft" in await post_oppsett(admin, data)
+    assert backend.calls == []
+
+    backend.time_events = [FINISH]
+    data["confirm_delete_raceplan"] = "on"
+    assert "har resultater" in await post_oppsett(admin, data)
+    assert backend.calls == []
+
+
+@pytest.mark.integration
+async def test_rediger_oppsett_change_template(
+    admin: _TestClient, events_page: dict, backend: FakeBackend
+) -> None:
+    """Bytt mal: without confirmation the user gets the reason, then it changes."""
+    backend.raceplans = [{"id": "rp1"}]
+    data = {"choose_template": "1", "event_id": EVENT_ID, "template": "Sprint kompakt"}
+    assert "Bekreft" in await post_oppsett(admin, data)
+    assert backend.calls == []
+
+    informasjon = await post_oppsett(admin, {**data, "confirm_delete_raceplan": "on"})
+    assert informasjon.startswith("Formatet er byttet til Sprint kompakt.")
+    assert backend.calls == ["copy Sprint kompakt", "delete raceplans"]
+
+
+@pytest.mark.integration
+async def test_rediger_oppsett_ranked_configs_without_non_ranked(
+    admin: _TestClient, events_page: dict, backend: FakeBackend
+) -> None:
+    """The ranked configs show, and it saves, with no non-ranked configs."""
     events_page["copy"]["race_config_non_ranked"] = []
-    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
+    html = await (await admin.get(OPPSETT)).text()
     assert "name=ranked_new_max_no_of_contestants" in html
     assert "name=ranked_1_max_no_of_contestants" in html
 
     data = edit_form(events_page["copy"])
     del data["non_ranked_new_max_no_of_contestants"]  # as if the row were missing
-    resp = await admin.post("/events", data=data, allow_redirects=False)
-    query = URL(resp.headers["Location"]).query
-    assert query["informasjon"] == "Formatet for arrangementet er lagret."
+    assert await post_oppsett(admin, data) == "Formatet for arrangementet er lagret."
     assert backend.event_format is not None
     assert backend.event_format["race_config_non_ranked"] == []
 
 
-# --- Finding the templates and the event's format (teammate feedback) -------------
+@pytest.mark.integration
+async def test_save_oppsett_as_template(admin: _TestClient, events_page: dict) -> None:
+    """Admin saves the event's copy as a new template; nothing is overwritten."""
+    events_page["copy"]["time_between_heats"] = "00:09:00"
+    await admin.get(OPPSETT)  # (seeds the file-based templates as admin)
+    events_page["created"].clear()
+    data = {"save_as_template": "1", "event_id": EVENT_ID}
+
+    informasjon = await post_oppsett(admin, {**data, "new_name": "Sprint kompakt"})
+    assert "er i bruk" in informasjon
+    assert events_page["created"] == []
+
+    informasjon = await post_oppsett(admin, {**data, "new_name": " Sprint Lyn "})
+    assert informasjon == "Formatet er lagret som ny mal: Sprint Lyn."
+    [created] = events_page["created"]
+    assert created["name"] == "Sprint Lyn"
+    assert created["time_between_heats"] == "00:09:00"
+    assert created["description"] == "Kort."
+    assert "id" not in created
+    assert "based_on" not in created
+
+
+@pytest.mark.integration
+async def test_save_oppsett_as_template_admin_only(
+    admin: _TestClient, events_page: dict
+) -> None:
+    """Event-admin edits the event's copy, but can't save it as a template."""
+    await login(admin, "event-admin")  # the same client, now as event-admin
+    html = await (await admin.get(OPPSETT)).text()
+    assert "name=update_format" in html
+    assert 'name=choose_template value="  Bytt mal  "' in html
+    assert "save_as_template" not in html
+    assert "Andre handlinger" not in html  # only admin actions there
+    assert "Formatmaler" not in html  # no menu item or link
+
+    informasjon = await post_oppsett(
+        admin, {"save_as_template": "1", "event_id": EVENT_ID, "new_name": "X"}
+    )
+    assert "Kun admin kan lagre oppsettet som ny mal." in informasjon
+    assert events_page["created"] == []
+
+
+# --- Step 1b on the tasks page -----------------------------------------------------
 
 
 @pytest.fixture
@@ -618,13 +630,13 @@ def tasks_page(events_page: dict, monkeypatch: pytest.MonkeyPatch) -> dict:
             "changed",
             "Format: <b>Sprint kompakt</b>, basert på Sprint kompakt, endret<br>",
         ),
-        ("none", "Format: <b>Sprint kompakt</b> (bruker malen, ingen egen kopi)<br>"),
+        ("none", "Ingen oppsett valgt"),
     ],
 )
 async def test_tasks_page_shows_the_event_format(
     admin: _TestClient, tasks_page: dict, copy: str, expected: str
 ) -> None:
-    """Step 1b shows the event's format and leads to it, not to the templates."""
+    """Step 1b shows the event's format and leads to Rediger oppsett."""
     if copy == "changed":
         tasks_page["copy"]["time_between_heats"] = "00:09:00"
     elif copy == "none":
@@ -632,103 +644,326 @@ async def test_tasks_page_shows_the_event_format(
     html = await (await admin.get(f"/tasks?event_id={EVENT_ID}")).text()
     assert "1b. Arrangement: Rennformat" in html
     assert expected in html
-    assert f'href="/events?event_id={EVENT_ID}#format" class="btn' in html
-    assert "action=/settings" not in html
+    button = "Velg oppsett" if copy == "none" else "Rediger oppsett"
+    assert f'href="/event_format?event_id={EVENT_ID}" class="btn' in html
+    assert f"  {button}  </a>" in html
+    row = html.split("1b. Arrangement")[1].split("</tr>")[0]
+    status = "<td id=red>Mangler</td>" if copy == "none" else "<td id=green>Utført</td>"
+    assert status in row
+    assert "/settings" not in html.split("1b. Arrangement")[1].split("</tr>")[0]
+
+
+# --- Formatmaler -------------------------------------------------------------------
 
 
 @pytest.mark.integration
-async def test_templates_menu_and_links_for_admin_only(
+async def test_formatmaler_for_admin_only(
     admin: _TestClient, events_page: dict
 ) -> None:
-    """Only admin may change templates in competition-format-service."""
-    url = f"/events?event_id={EVENT_ID}"
-    html = await (await admin.get(url)).text()
+    """Admin has Formatmaler in the menu; other roles get the login page."""
+    html = await (await admin.get(OPPSETT)).text()
     assert '<a id="myFormats" href="/settings">Formatmaler</a>' in html
-    assert '<a href="/settings">Administrer maler</a>' in html
-    assert "name=save_as_template" in html
-    assert "id=format" in html
 
     await login(admin, "event-admin")  # the same client, now as event-admin
-    html = await (await admin.get(url)).text()
+    html = await (await admin.get(OPPSETT)).text()
     assert "myFormats" not in html
-    assert "Administrer maler" not in html
-    assert "name=save_as_template" not in html
-    assert "name=change_format" in html  # event-admin still chooses the format
+    resp = await admin.get("/settings", allow_redirects=False)
+    assert resp.status == web.HTTPSeeOther.status_code
+    assert URL(resp.headers["Location"]).path == "/login"
 
 
 @pytest.mark.integration
-async def test_missing_standard_formats_hint(
+async def test_formatmaler_seeds_the_file_templates(
     admin: _TestClient, events_page: dict
 ) -> None:
-    """Standard formats that aren't templates yet are named, with where to load them."""
-    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
-    hint = (
-        "Standardformat som ikke er lastet inn: Sprint \u2013 alle til finale, "
-        "Sprint \u2013 kompakt, Sprint \u2013 steinar v2, Intervallstart \u2013 standard."
-    )
-    assert hint in html
-    assert 'Last dem inn under <a href="/settings">Formatmaler</a>' in html
-
-    events_page["templates"] = [
-        {"id": f"f{i}", **f}
-        for i, f in enumerate(
-            CompetitionFormatAdapter().get_standard_competition_formats()
-        )
-    ]
-    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
-    assert "Standardformat som ikke er lastet inn" not in html
-
-
-@pytest.mark.integration
-async def test_templates_page_explains_itself(
-    admin: _TestClient, events_page: dict
-) -> None:
+    """The templates from the files are created when missing, and only then."""
+    standard = CompetitionFormatAdapter().get_standard_competition_formats()
     html = await (await admin.get("/settings")).text()
-    assert "<title>Formatmaler" in html or ">Formatmaler<" in html
-    assert "Et arrangement får sin egen kopi av malen det velger" in html
+    assert sorted(c["name"] for c in events_page["created"]) == sorted(
+        f["name"] for f in standard
+    )
+    for f in standard:
+        assert f'data-name="{f["name"].lower()}"' in html
+    assert "load_standard" not in html
+
+    events_page["created"].clear()
+    await admin.get("/settings")
+    assert events_page["created"] == []  # all are there now
 
 
 @pytest.mark.integration
-async def test_templates_page_search_and_filter(
+async def test_format_templates_not_seeded_for_other_roles(events_page: dict) -> None:
+    """Only admin may create templates, so only admin seeds them."""
+    templates = await get_format_templates({"token": "t", "role": "event-admin"})
+    assert [t["name"] for t in templates] == ["Interval Start", "Sprint kompakt"]
+    assert events_page["created"] == []
+
+
+# --- Export as JSON -----------------------------------------------------------------
+
+
+@pytest.mark.integration
+async def test_export_unknown_format(admin: _TestClient, events_page: dict) -> None:
+    resp = await admin.get("/format_export?id=finnes-ikke", allow_redirects=False)
+    assert resp.status == web.HTTPSeeOther.status_code
+    location = URL(resp.headers["Location"])
+    assert location.path == "/settings"
+    assert "Fant ikke malen" in location.query["informasjon"]
+
+
+@pytest.mark.integration
+async def test_export_admin_only(admin: _TestClient, events_page: dict) -> None:
+    await login(admin, "event-admin")  # the same client, now as event-admin
+    html = await (await admin.get(OPPSETT)).text()
+    assert "format_export" not in html
+    resp = await admin.get("/format_export?id=f1", allow_redirects=False)
+    assert resp.status == web.HTTPSeeOther.status_code
+    assert URL(resp.headers["Location"]).path == "/login"
+
+
+@pytest.mark.integration
+async def test_tasks_page_with_raceplan(
+    admin: _TestClient, tasks_page: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a raceplan, 1b is done and the oppsett is under se/endre."""
+
+    async def get_task_status(token, event_id):  # noqa: ANN001, ANN202
+        return {"done_6": True}
+
+    monkeypatch.setattr(tasks, "get_task_status", get_task_status)
+    html = await (await admin.get(f"/tasks?event_id={EVENT_ID}")).text()
+    row = html.split("1b. Arrangement")[1].split("</tr>")[0]
+    assert "<td id=green>Utført</td>" in row
+    assert 'class="btn' not in row
+    assert f'<a href="/event_format?event_id={EVENT_ID}">se/endre</a>' in row
+
+
+# --- Deleting the event -----------------------------------------------------------
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("page", ["/tasks", "/events"])
+async def test_delete_event_asks_first(
+    admin: _TestClient, tasks_page: dict, page: str
+) -> None:
+    """Deleting the event asks for confirmation, with the name as text, never code."""
+    tasks_page["event"]["name"] = """Lyn's "sprint" <b>"""
+    html = await (await admin.get(f"{page}?event_id={EVENT_ID}")).text()
+    form = html[: html.index("name=delete value=")]
+    form = form[form.rindex("<form action=/events method=post") :]
+    assert "onsubmit='return confirm_delete(" in form
+    handler = form[form.index("onsubmit='") + len("onsubmit='") :]
+    handler = handler[: handler.index("'")]
+    assert "\\u0027" in handler  # the apostrophe can't end the attribute
+    assert "<b>" not in handler
+    assert "blir slettet. Dette kan ikke angres." in handler
+
+
+# --- Formatmaler: the list, and a page for each template ---------------------------
+
+
+@pytest.mark.integration
+async def test_formatmaler_lists_the_templates(
     admin: _TestClient, events_page: dict
 ) -> None:
-    """Search on name and filter on type, over formats sorted on name.
-
-    The filtering itself runs in the browser; this checks what it works on.
-    """
+    """A list to search and filter, sorted on name; each name links to its page."""
     events_page["templates"] = [
-        {**kompakt(), "id": "f1", "name": "sprint b"},
+        {
+            **kompakt(),
+            "id": "f1",
+            "name": "sprint b",
+            "description": "Linje 1\nLinje 2",
+        },
         {"id": "f2", "name": "Interval Start", "datatype": "interval_start"},
         {**kompakt(), "id": "f3", "name": "Sprint A"},
     ]
     html = await (await admin.get("/settings")).text()
+    assert "Klikk på en mal" in html
     assert "id=format-search" in html
     assert '<option value="interval_start">Intervallstart</option>' in html
-    # Sorted on name, ignoring case:
-    blocks = [html.index(f'id="format-{i}"') for i in ["f2", "f3", "f1"]]
-    assert blocks == sorted(blocks)
-    assert "format-menu" not in html
+    links = [
+        html.index(f'<a href="/format_template?id={i}">') for i in ["f2", "f3", "f1"]
+    ]
+    assert links == sorted(links)
     assert (
-        '<section class="format-block" id="format-f3" data-name="sprint a" '
-        'data-type="individual_sprint">'
+        '<tr class="format-block" data-name="sprint a" data-type="individual_sprint">'
     ) in html
-    assert "3 formater" in html
+    assert ">Linje 1\nLinje 2</td>" in html
+    # The file-based templates (seeded) are marked; the others are made here:
+    assert html.count("<td>fil</td>") == len(
+        CompetitionFormatAdapter().get_standard_competition_formats()
+    )
+    assert html.count("<td>laget her</td>") == 3  # noqa: PLR2004
+    # The editing is on each template's page:
+    for gone in ["name=update", "name=copy", "name=delete", "format_export"]:
+        assert gone not in html
+
+
+TEMPLATE_PAGE = "/format_template?id=f1"
 
 
 @pytest.mark.integration
-async def test_templates_page_save_returns_to_the_format(
-    admin: _TestClient, monkeypatch: pytest.MonkeyPatch
+async def test_template_page(admin: _TestClient, events_page: dict) -> None:
+    """One template: its fields with an editable name, and all actions."""
+    events_page["templates"][0]["description"] = "Beskrivelse av kompakt."
+    html = await (await admin.get(TEMPLATE_PAGE)).text()
+    assert "Mal: <b>Sprint kompakt</b>" in html
+    assert "(sprint)" in html
+    assert 'name=name value="Sprint kompakt" required' in html
+    assert ">Beskrivelse av kompakt.</textarea>" in html
+    assert 'name=update value="  Lagre  " class="btn btn-default" data-save>' in html
+    assert '<form action=/format_template method=post class="track-changes">' in html
+    assert 'name=copy value="  Kopier  " class="btn btn-default" data-save>' in html
+    assert '<a href="/format_export?id=f1" class="btn btn-default">' in html
+    # The browser saves the file; it has to be put in the repo by hand:
+    assert "til nedlastingsmappen din" in html
+    assert "legg fila i <code>config/standard_formats/individual_sprint/</code>" in html
+    assert 'name=delete value="  Slett  "' in html
+    assert "Malen er laget her." in html
+    assert '<a href="/settings">Tilbake til Formatmaler</a>' in html
+
+
+@pytest.mark.integration
+async def test_template_page_for_a_file_template(
+    admin: _TestClient, events_page: dict
 ) -> None:
+    """A file-based template says which file, and that it comes back if deleted."""
+    await admin.get("/settings")  # seeds the file-based templates
+    template = next(
+        c
+        for c in events_page["templates"]
+        if c["name"].endswith("kompakt") and c["id"] != "f1"
+    )
+    html = await (await admin.get(f"/format_template?id={template['id']}")).text()
+    assert "config/standard_formats/individual_sprint/kompakt.json" in html
+    assert "opprettes den igjen fra fila" in html
+
+
+@pytest.mark.integration
+async def test_template_page_saves(
+    admin: _TestClient, events_page: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lagre saves the template and stays on its page."""
+    saved = []
+
     async def update(self, token, body):  # noqa: ANN001, ANN202
+        saved.append(body)
         return "Oppdatert competition format 204."
 
     monkeypatch.setattr(CompetitionFormatAdapter, "update_competition_format", update)
-    form = edit_form(kompakt())
+    form = edit_form(kompakt(), description="Om kompakt.")
     form.pop("update_format")
     form.pop("event_id")
     resp = await admin.post(
-        "/settings", data={**form, "update": "1"}, allow_redirects=False
+        "/format_template", data={**form, "update": "1"}, allow_redirects=False
     )
-    location = resp.headers["Location"]
-    assert location.endswith("#format-f1")
-    assert URL(location).query["informasjon"] == "Oppdatert competition format 204."
+    location = URL(resp.headers["Location"])
+    assert location.path == "/format_template"
+    assert location.query["id"] == "f1"
+    assert location.query["informasjon"] == "Oppdatert competition format 204."
+    assert saved[0]["description"] == "Om kompakt."
+
+
+@pytest.mark.integration
+async def test_template_page_copies_and_opens_the_copy(
+    admin: _TestClient, events_page: dict
+) -> None:
+    resp = await admin.post(
+        "/format_template",
+        data={"copy": "1", "id": "f1", "new_name": " Sprint Lyn "},
+        allow_redirects=False,
+    )
+    location = URL(resp.headers["Location"])
+    [created] = [c for c in events_page["created"] if c["name"] == "Sprint Lyn"]
+    new = next(t for t in events_page["templates"] if t["name"] == "Sprint Lyn")
+    assert location.query["id"] == new["id"] != "f1"
+    assert location.query["informasjon"] == "Kopierte Sprint kompakt til Sprint Lyn."
+    assert created["race_config_ranked"] == kompakt()["race_config_ranked"]
+
+
+@pytest.mark.integration
+async def test_template_page_deletes_and_goes_to_the_list(
+    admin: _TestClient, events_page: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deleted = []
+
+    async def delete(self, token, my_id):  # noqa: ANN001, ANN202
+        deleted.append(my_id)
+        return "204"
+
+    monkeypatch.setattr(CompetitionFormatAdapter, "delete_competition_format", delete)
+    resp = await admin.post(
+        "/format_template", data={"delete": "1", "id": "f1"}, allow_redirects=False
+    )
+    location = URL(resp.headers["Location"])
+    assert location.path == "/settings"
+    assert location.query["informasjon"] == "Malen Sprint kompakt er slettet."
+    assert deleted == ["f1"]
+
+
+@pytest.mark.integration
+async def test_template_page_delete_asks_first(
+    admin: _TestClient, events_page: dict
+) -> None:
+    """The name is text in the confirm dialog, never code."""
+    name = """Sprint '); alert(1); //" <b>"""
+    events_page["templates"] = [
+        {"id": "f1", "name": name, "datatype": "interval_start"}
+    ]
+    html = await (await admin.get(TEMPLATE_PAGE)).text()
+    start = html.index("onsubmit='return confirm(")
+    handler = html[start + len("onsubmit='") :]
+    handler = handler[: handler.index("'")]
+    assert handler.startswith('return confirm("Slette malen Sprint \\u0027);')
+    assert "<b>" not in handler
+
+
+@pytest.mark.integration
+async def test_template_page_unknown_template(
+    admin: _TestClient, events_page: dict
+) -> None:
+    resp = await admin.get("/format_template?id=finnes-ikke", allow_redirects=False)
+    location = URL(resp.headers["Location"])
+    assert location.path == "/settings"
+    assert "Fant ikke malen" in location.query["informasjon"]
+
+
+@pytest.mark.integration
+async def test_template_page_admin_only(admin: _TestClient, events_page: dict) -> None:
+    await login(admin, "event-admin")  # the same client, now as event-admin
+    for resp in [
+        await admin.get(TEMPLATE_PAGE, allow_redirects=False),
+        await admin.post(
+            "/format_template", data={"delete": "1", "id": "f1"}, allow_redirects=False
+        ),
+    ]:
+        assert URL(resp.headers["Location"]).path == "/login"
+
+
+@pytest.mark.integration
+async def test_export_template_as_json(admin: _TestClient, events_page: dict) -> None:
+    """Admin downloads a template as a standard format file."""
+    resp = await admin.get("/format_export?id=f1")
+    assert resp.status == 200  # noqa: PLR2004
+    assert resp.content_type == "application/json"
+    assert resp.headers["Content-Disposition"] == (
+        "attachment; filename=\"sprint_kompakt.json\"; filename*=UTF-8''sprint_kompakt.json"
+    )
+    content = json.loads(await resp.text())
+    assert "id" not in content
+    assert "name" not in content
+    assert content["race_config_ranked"] == kompakt()["race_config_ranked"]
+
+
+@pytest.mark.integration
+async def test_rediger_oppsett_has_no_export(
+    admin: _TestClient, events_page: dict
+) -> None:
+    """An event's format is exported by saving it as a template first."""
+    html = await (await admin.get(OPPSETT)).text()
+    assert "format_export" not in html
+    assert "Fra malens side kan den eksporteres som JSON-fil." in html
+    resp = await admin.get(f"/format_export?event_id={EVENT_ID}", allow_redirects=False)
+    location = URL(resp.headers["Location"])
+    assert location.path == "/settings"
+    assert "Fant ikke malen" in location.query["informasjon"]

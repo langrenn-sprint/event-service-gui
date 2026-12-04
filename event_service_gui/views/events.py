@@ -5,22 +5,15 @@ import logging
 import aiohttp_jinja2
 from aiohttp import web
 
-from event_service_gui.adapters import CompetitionFormatAdapter, EventsAdapter
+from event_service_gui.adapters import EventsAdapter
 
 from .utils import (
-    add_qualification_texts,
-    change_event_format,
     check_login,
     copy_format_to_event,
-    edit_event_format,
     error_message,
-    format_from_form,
     get_event,
-    get_event_format_info,
-    get_missing_standard_formats,
-    load_standard_competition_formats,
+    get_format_templates,
     raise_error,
-    save_event_format_as_template,
 )
 
 
@@ -57,14 +50,8 @@ class Events(web.View):
             except Exception:
                 create_new = False
 
-            competition_formats = await get_competition_formats(user["token"])
-            missing_standard_formats = get_missing_standard_formats(competition_formats)
-            event_format, own_copy, origin = {}, False, {}
-            if event_id:
-                event_format, own_copy, origin = await get_event_format_info(
-                    user["token"], event
-                )
-                add_qualification_texts(event_format)
+            # The templates to choose from when the event is created:
+            competition_formats = await get_format_templates(user) if create_new else []
 
             return await aiohttp_jinja2.render_template_async(
                 "events.html",
@@ -74,12 +61,8 @@ class Events(web.View):
                     "competition_formats": competition_formats,
                     "create_new": create_new,
                     "local_time_now": local_time_now,
-                    "missing_standard_formats": missing_standard_formats,
                     "lopsinfo": "Informasjon",
-                    "origin": origin,
-                    "own_copy": own_copy,
                     "event": event,
-                    "event_format": event_format,
                     "event_id": event_id,
                     "informasjon": informasjon,
                     "username": user["name"],
@@ -106,7 +89,6 @@ class Events(web.View):
                     "date_of_event": form["date_of_event"],
                     "time_of_event": form["time_of_event"],
                     "timezone": form["timezone"],
-                    "competition_format": form["competition_format"],
                     "organiser": form["organiser"],
                     "webpage": form["webpage"],
                     "information": form["information"],
@@ -114,7 +96,8 @@ class Events(web.View):
                 event_id = await EventsAdapter().create_event(
                     user["token"], request_body
                 )
-                # The event gets its own copy of the format:
+                # The event gets its own copy of the chosen template, which
+                # also sets the event's format name:
                 await copy_format_to_event(
                     user["token"], event_id, str(form["competition_format"])
                 )
@@ -130,8 +113,8 @@ class Events(web.View):
                     "date_of_event": form["date_of_event"],
                     "time_of_event": form["time_of_event"],
                     "timezone": form["timezone"],
-                    # Changed only with "Bytt format", which copies the format
-                    # and checks results; keep the name the event has now:
+                    # The format is changed under "Rediger oppsett"; keep the
+                    # name the event has now:
                     "competition_format": (
                         await EventsAdapter().get_event(user["token"], event_id)
                     ).get("competition_format"),
@@ -144,28 +127,6 @@ class Events(web.View):
                     user["token"], event_id, request_body
                 )
                 informasjon = "Arrangementinformasjonen er oppdatert."
-            elif "change_format" in form:
-                event_id = str(form["event_id"])
-                informasjon = await change_event_format(
-                    user["token"],
-                    event_id,
-                    str(form["new_competition_format"]),
-                    confirmed="confirm_delete_raceplan" in form,
-                )
-            elif "update_format" in form:
-                event_id = str(form["event_id"])
-                informasjon = await edit_event_format(
-                    user["token"],
-                    event_id,
-                    format_from_form(form),
-                    confirmed="confirm_delete_raceplan" in form,
-                )
-            elif "save_as_template" in form:
-                event_id = str(form["event_id"])
-                event = await EventsAdapter().get_event(user["token"], event_id)
-                informasjon = await save_event_format_as_template(
-                    user["token"], event, str(form["new_name"])
-                )
             elif "delete" in form:
                 event_id = str(form["event_id"])
                 await EventsAdapter().delete_event(user["token"], event_id)
@@ -178,16 +139,3 @@ class Events(web.View):
 
         info = f"action={action}&informasjon={informasjon}"
         raise web.HTTPSeeOther(location=f"/events?event_id={event_id}&{info}")
-
-
-async def get_competition_formats(token: str) -> list:
-    """Get the competition formats. Load the standard formats if none exist."""
-    competition_formats = await CompetitionFormatAdapter().get_competition_formats(
-        token
-    )
-    if len(competition_formats) == 0:
-        await load_standard_competition_formats(token)
-        competition_formats = await CompetitionFormatAdapter().get_competition_formats(
-            token
-        )
-    return competition_formats

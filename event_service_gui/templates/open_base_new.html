@@ -22,6 +22,35 @@
             function confirm_delete(message) {
                 return window.confirm(message);
             }
+            // Forms with class "track-changes": the save button (data-save) is
+            // disabled until a value differs from when the page was loaded; then
+            // it is enabled and green, and disabled again when changed back.
+            // Fields with data-no-change don't count. Without JavaScript the
+            // buttons stay enabled.
+            document.addEventListener("DOMContentLoaded", function () {
+                document.querySelectorAll("form.track-changes").forEach(function (form) {
+                    function values() {
+                        return Array.from(form.elements)
+                            .filter(function (e) { return e.name && !e.hasAttribute("data-no-change"); })
+                            .map(function (e) {
+                                return e.name + "=" + (e.type === "checkbox" || e.type === "radio" ? e.checked : e.value);
+                            })
+                            .join("\n");
+                    }
+                    const loaded = values();
+                    function update() {
+                        const changed = values() !== loaded;
+                        form.querySelectorAll("[data-save]").forEach(function (button) {
+                            button.classList.toggle("btn-success", changed);
+                            button.classList.toggle("btn-default", !changed);
+                            button.disabled = !changed;
+                        });
+                    }
+                    form.addEventListener("input", update);
+                    form.addEventListener("change", update);
+                    update();
+                });
+            });
             // Show or hide the password in the field the button belongs to.
             function toggle_password(button) {
                 var field = document.getElementById(button.dataset.target);

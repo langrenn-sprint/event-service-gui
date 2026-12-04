@@ -1,9 +1,8 @@
 """Integration test cases for the event's competition format (#235).
 
 Pages branch on the format's datatype, never on its name, so get_event adds
-the datatype of the event's format. The event's own copy of the format is
-used if it has one. Otherwise the global format with the event's format
-name, as for events created before events got their own copy.
+the datatype of the event's own copy of its format. The template with the
+event's format name is never used: the copy is what the event uses.
 
 The adapters talk to fake event- and competition-format-services.
 """
@@ -65,35 +64,25 @@ async def services(aiohttp_server, monkeypatch: pytest.MonkeyPatch) -> FakeServi
 
 @pytest.mark.integration
 @pytest.mark.parametrize("competition_format", [SPRINT, INTERVAL])
-async def test_datatype_from_global_format_by_name(
+async def test_datatype_from_event_copy(
     services: FakeServices, competition_format: dict
 ) -> None:
-    """Without its own copy, the event uses the global format with its name."""
-    services.event["competition_format"] = competition_format["name"]
+    """The datatype is the copy's, even if a template has the event's name."""
+    services.event["competition_format"] = SPRINT["name"]
+    services.event_format = {**SPRINT, "datatype": competition_format["datatype"]}
     event = await get_event("t", EVENT_ID)
     assert event["datatype"] == competition_format["datatype"]
-    assert services.queries == [competition_format["name"]]
-
-
-@pytest.mark.integration
-async def test_datatype_from_event_copy_first(services: FakeServices) -> None:
-    """The event's own copy wins over a global format with the same name."""
-    services.event["competition_format"] = SPRINT["name"]
-    services.event_format = {**SPRINT, "datatype": "interval_start"}
-    event = await get_event("t", EVENT_ID)
-    assert event["datatype"] == "interval_start"
     assert services.queries == []
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("name", ["", "Slettet format"])
-async def test_no_format_gives_empty_datatype(
-    services: FakeServices, name: str
-) -> None:
-    """An event without a format, or with one that is gone, has no datatype."""
+@pytest.mark.parametrize("name", ["", SPRINT["name"]])
+async def test_no_copy_gives_empty_datatype(services: FakeServices, name: str) -> None:
+    """Before a format is chosen there is no datatype, and no lookup by name."""
     services.event["competition_format"] = name
     event = await get_event("t", EVENT_ID)
     assert event["datatype"] == ""
+    assert services.queries == []
 
 
 @pytest.mark.integration
@@ -105,7 +94,7 @@ async def test_no_event_id_gives_no_lookup(services: FakeServices) -> None:
 
 @pytest.mark.integration
 async def test_event_format_error_is_raised(services: FakeServices) -> None:
-    """Only "not found" falls back to the global format."""
+    """Only "not found" means no format; other errors are raised."""
     services.event["competition_format"] = SPRINT["name"]
     services.format_status = 500
     with pytest.raises(web.HTTPBadRequest, match="500"):

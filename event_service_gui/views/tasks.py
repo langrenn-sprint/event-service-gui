@@ -43,10 +43,10 @@ class Tasks(web.View):
             event = await get_event(user["token"], event_id)
 
             task_status = await get_task_status(user["token"], event_id)
-            event_format, own_copy, origin = {}, False, {}
+            event_format, origin = {}, {}
             if event_id:
-                event_format, own_copy, origin = await get_event_format_info(
-                    user["token"], event
+                event_format, origin = await get_event_format_info(
+                    user["token"], event_id
                 )
 
             return await aiohttp_jinja2.render_template_async(
@@ -55,7 +55,6 @@ class Tasks(web.View):
                 {
                     "lopsinfo": "Admin: Sette rennet",
                     "origin": origin,
-                    "own_copy": own_copy,
                     "event": event,
                     "event_format": event_format,
                     "event_id": event_id,
