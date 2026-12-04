@@ -683,3 +683,49 @@ async def test_templates_page_explains_itself(
     html = await (await admin.get("/settings")).text()
     assert "<title>Formatmaler" in html or ">Formatmaler<" in html
     assert "Et arrangement får sin egen kopi av malen det velger" in html
+
+
+@pytest.mark.integration
+async def test_templates_page_search_and_filter(
+    admin: _TestClient, events_page: dict
+) -> None:
+    """Search on name and filter on type, over formats sorted on name.
+
+    The filtering itself runs in the browser; this checks what it works on.
+    """
+    events_page["templates"] = [
+        {**kompakt(), "id": "f1", "name": "sprint b"},
+        {"id": "f2", "name": "Interval Start", "datatype": "interval_start"},
+        {**kompakt(), "id": "f3", "name": "Sprint A"},
+    ]
+    html = await (await admin.get("/settings")).text()
+    assert "id=format-search" in html
+    assert '<option value="interval_start">Intervallstart</option>' in html
+    # Sorted on name, ignoring case:
+    blocks = [html.index(f'id="format-{i}"') for i in ["f2", "f3", "f1"]]
+    assert blocks == sorted(blocks)
+    assert "format-menu" not in html
+    assert (
+        '<section class="format-block" id="format-f3" data-name="sprint a" '
+        'data-type="individual_sprint">'
+    ) in html
+    assert "3 formater" in html
+
+
+@pytest.mark.integration
+async def test_templates_page_save_returns_to_the_format(
+    admin: _TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def update(self, token, body):  # noqa: ANN001, ANN202
+        return "Oppdatert competition format 204."
+
+    monkeypatch.setattr(CompetitionFormatAdapter, "update_competition_format", update)
+    form = edit_form(kompakt())
+    form.pop("update_format")
+    form.pop("event_id")
+    resp = await admin.post(
+        "/settings", data={**form, "update": "1"}, allow_redirects=False
+    )
+    location = resp.headers["Location"]
+    assert location.endswith("#format-f1")
+    assert URL(location).query["informasjon"] == "Oppdatert competition format 204."

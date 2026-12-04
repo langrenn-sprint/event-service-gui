@@ -21,39 +21,103 @@
       </form>
     </div>
     <div id=spacer></div>
-    <div class="w3-container">
-      <table>
-        {% for c_format in competition_formats %}
-          <tr id=spacer>
-          </tr>
-          <tr>
-            <td id=headerblack>
-              Format: <b>{{ c_format.name }}</b>
-              ({% if c_format.datatype == "interval_start" %}intervallstart{% elif c_format.datatype == "individual_sprint" %}sprint{% else %}{{ c_format.datatype }}{% endif %})
-            </td>
-          </tr>
-          <tr>
-            <td>
-              <form action=/settings method=post style="display:inline">
-                <input type=hidden name=id value="{{ c_format.id }}">
-                <input type=text name=new_name value="" placeholder="Navn på kopien" required>
-                <input type="submit" name=copy value="  Kopier  " class="btn btn-default">
-              </form>
-              <form action=/settings method=post style="display:inline" onsubmit='return confirm({{ ("Slette formatet " ~ c_format.name ~ "? Arrangementer som har sin egen kopi av formatet blir ikke endret.") | tojson }});'>
-                <input type=hidden name=id value="{{ c_format.id }}">
-                <input type="submit" name=delete value="  Slett  " class="btn btn-warning">
-              </form>
-            </td>
-          </tr>
-          <tr>
-            <td valign=top>
-              <form action=/settings method=post>
-                {% with show_name=True %}{% include "_format_fields.html" %}{% endwith %}
-              <input type="submit" name=update value="  Lagre  " class="btn btn-default">
-            </form>
-          </td>
-        </tr>
-      {% endfor %}
+    <div class="format-search">
+      <label class="format-search-name">Søk på navn
+        <input type=search id=format-search class="form-control" placeholder="F.eks. sprint" autocomplete=off>
+      </label>
+      <label>Type
+        <select id=format-type class="form-control">
+          <option value="">Alle</option>
+          <option value="individual_sprint">Sprint</option>
+          <option value="interval_start">Intervallstart</option>
+        </select>
+      </label>
+      <span id=format-count class="text-muted">{{ competition_formats | length }} formater</span>
+    </div>
+    <p id=format-none class="text-muted" hidden>Ingen formater passer søket.</p>
+    {% for c_format in competition_formats %}
+    <section class="format-block" id="format-{{ c_format.id }}" data-name="{{ c_format.name | lower }}" data-type="{{ c_format.datatype }}">
+    <table>
+      <tr id=spacer>
+      </tr>
+      <tr>
+        <td id=headerblack>
+          Format: <b>{{ c_format.name }}</b>
+          ({% if c_format.datatype == "interval_start" %}intervallstart{% elif c_format.datatype == "individual_sprint" %}sprint{% else %}{{ c_format.datatype }}{% endif %})
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <form action=/settings method=post style="display:inline">
+            <input type=hidden name=id value="{{ c_format.id }}">
+            <input type=text name=new_name value="" placeholder="Navn på kopien" required>
+            <input type="submit" name=copy value="  Kopier  " class="btn btn-default">
+          </form>
+          <form action=/settings method=post style="display:inline" onsubmit='return confirm({{ ("Slette formatet " ~ c_format.name ~ "? Arrangementer som har sin egen kopi av formatet blir ikke endret.") | tojson }});'>
+            <input type=hidden name=id value="{{ c_format.id }}">
+            <input type="submit" name=delete value="  Slett  " class="btn btn-warning">
+          </form>
+        </td>
+      </tr>
+      <tr>
+        <td valign=top>
+          <form action=/settings method=post>
+            {% with show_name=True %}{% include "_format_fields.html" %}{% endwith %}
+          <input type="submit" name=update value="  Lagre  " class="btn btn-default">
+        </form>
+      </td>
+    </tr>
     </table>
-  </div>
+    </section>
+    {% endfor %}
+    <style>
+      /* The search stays on top of the list while scrolling, below the page's
+         sticky menu bar. --format-offset is just below the search (set by
+         the script from the real heights). */
+      .format-search { display: flex; gap: 16px; align-items: flex-end; padding: 0 0 8px; margin-bottom: 4px;
+                       position: sticky; top: 0; z-index: 97; background: white; border-bottom: 1px solid #ddd; }
+      .format-search-name { flex: 1; }
+      .format-search-name input { width: 100%; }
+      .format-search label { font-weight: normal; margin: 0; }
+      .format-block { scroll-margin-top: var(--format-offset, 110px); }
+    </style>
+    <script>
+      // Show the formats whose name contains the search
+      // text and whose type matches the filter.
+      (function () {
+        const search = document.getElementById("format-search");
+        const type = document.getElementById("format-type");
+        const count = document.getElementById("format-count");
+        const none = document.getElementById("format-none");
+        const items = document.querySelectorAll(".format-block");
+        const total = document.querySelectorAll(".format-block").length;
+        function filter() {
+          const text = search.value.trim().toLowerCase();
+          let shown = 0;
+          items.forEach(function (item) {
+            const match = item.dataset.name.includes(text)
+              && (!type.value || item.dataset.type === type.value);
+            item.hidden = !match;
+            if (match) { shown += 1; }
+          });
+          count.textContent = shown === total ? total + " formater" : "Viser " + shown + " av " + total;
+          none.hidden = shown > 0;
+        }
+        search.addEventListener("input", filter);
+        type.addEventListener("change", filter);
+
+        // Put the search bar just below the sticky menu bar, and the jump
+        // targets (after "Lagre") just below the search bar.
+        const bar = document.querySelector(".format-search");
+        function place() {
+          const menuBar = document.querySelector(".w3-container-sticky");
+          const menuBarHeight = menuBar ? menuBar.offsetHeight : 0;
+          bar.style.top = menuBarHeight + "px";
+          document.documentElement.style.setProperty(
+            "--format-offset", menuBarHeight + bar.offsetHeight + 8 + "px");
+        }
+        place();
+        window.addEventListener("resize", place);
+      })();
+    </script>
 {% endblock %}
