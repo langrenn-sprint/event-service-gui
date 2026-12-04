@@ -43,28 +43,34 @@
         <td></td>
       </tr>
       <tr>
-        <td>1b. Arrangement: Rennformat (<a href="/events?event_id={{ event_id }}#format">se/endre</a>)</td>
+        <td>1b. Arrangement: Rennformat (<a href="/event_format?event_id={{ event_id }}">se/endre</a>)</td>
         <td>
           <a href="https://youtube.com/clip/Ugkx2-IrmmOmhkmI87fbWHDuKzEiwFo3MfL_?si=YO7aqXHeFqbp2Ppd" target="_blank">
             <img src="../static/video.png" title="Video - Sprint oppsett" width="20" height="20">
           </a>
         </td>
-        {% if (task_status.done_6) %}
+        {% if not event_format %}
+          <td id=red>Mangler</td>
+          <td>
+              <a href="/event_format?event_id={{ event_id }}" class="btn btn-success">  Velg oppsett  </a>
+          </td>
+        {% elif not task_status.done_6 %}
+          <td id=green>Utført</td>
+          <td>
+              <a href="/event_format?event_id={{ event_id }}" class="btn btn-default">  Rediger oppsett  </a>
+          </td>
+        {% else %}
+          {# With a raceplan, the oppsett is still under se/endre, behind the guard. #}
           <td id=green>Utført</td>
           <td></td>
-        {% else %}
-          <td></td>
-          <td>
-              <a href="/events?event_id={{ event_id }}#format" class="btn btn-default">  Rediger oppsett  </a>
-          </td>
         {% endif %}
         <td>
           {% if event_format %}
-            Format: <b>{{ event_format.name }}</b>{% if own_copy %}{% if origin.based_on %}, basert på {{ origin.based_on }}{% if origin.changed %}, endret{% endif %}{% endif %}{% else %} (bruker malen, ingen egen kopi){% endif %}<br>
+            Format: <b>{{ event_format.name }}</b>{% if origin.based_on %}, basert på {{ origin.based_on }}{% if origin.changed %}, endret{% endif %}{% endif %}<br>
           {% else %}
-            <span id=red>Ingen format valgt</span><br>
+            <span id=red>Ingen oppsett valgt</span><br>
           {% endif %}
-          Mulighet for å tilpasse formatet for dette arrangementet: antall pr heat og tid-innstillinger
+          Mulighet for å tilpasse oppsettet for dette arrangementet: antall pr heat og tid-innstillinger
         </td>
         <td></td>
       </tr>
@@ -395,9 +401,9 @@
         </form>
         {% else %}
         <div id=minispacer></div>
-        <form action=/events method=post>
+        <form action=/events method=post onsubmit='return confirm_delete({{ ("OBS: Arrangementet " ~ event.name ~ " blir slettet. Dette kan ikke angres.") | tojson }});'>
           <input type="hidden" name="event_id" value="{{ event.id }}">
-          <input type="submit" name=delete value="  Slett  ">
+          <input type="submit" name=delete value="  Slett arrangementet  " class="btn btn-warning">
         </form>
         {% endif %}
         {% if (task_status.done_3) %}
