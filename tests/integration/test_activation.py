@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from aiohttp.test_utils import TestClient as _TestClient
-from aioresponses import aioresponses
+from .fake_http import FakeHttp
 from yarl import URL
 
 from event_service_gui.adapters import UserAdapter
@@ -36,12 +36,12 @@ EXPIRES = "2026-11-08T14:00:00Z"
 ACTIVATION = {"user_id": "u1", "code": "hemmelig-kode", "expires": EXPIRES}
 
 
-def mock_user_service() -> aioresponses:
+def mock_user_service() -> FakeHttp:
     """Mock calls to user-service; calls to the test server pass through."""
-    return aioresponses(passthrough=["http://127.0.0.1"])
+    return FakeHttp(passthrough=["http://127.0.0.1"])
 
 
-def requests_to(mocked: aioresponses, url: str) -> list:
+def requests_to(mocked: FakeHttp, url: str) -> list:
     """Return the JSON bodies sent to the url."""
     return [
         call.kwargs.get("json")
@@ -69,7 +69,7 @@ async def test_create_user_without_password_shows_link_once(
 ) -> None:
     await login(client, "admin")
     form = {"create": "1", "newrole": "event-admin", "newusername": "ola"}
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.post(
             USERS_URL,
             status=201,
@@ -107,7 +107,7 @@ async def test_create_user_with_password(client: _TestClient) -> None:
         "newusername": "test",
         "newpassword": "et-langt-passord",
     }
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.post(USERS_URL, status=201, headers={"Location": "/users/u2"})
         resp = await client.post("/users", data=form, allow_redirects=False)
 
@@ -126,7 +126,7 @@ async def test_create_user_with_too_short_password(client: _TestClient) -> None:
         "newusername": "t",
         "newpassword": "kort",
     }
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         resp = await client.post("/users", data=form, allow_redirects=False)
 
     assert location(resp)[1] == {"informasjon": PASSWORD_TOO_SHORT}
@@ -138,7 +138,7 @@ async def test_new_activation_link(client: _TestClient) -> None:
     """Admin makes a new link, e.g. to reset a forgotten password."""
     await login(client, "admin")
     form = {"new_activation": "1", "id": "u1", "username": "ola"}
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.post(f"{USERS_URL}/u1/activation", status=201, payload=ACTIVATION)
         mocked.get(USERS_URL, payload=[])
         resp = await client.post("/users", data=form, allow_redirects=False)
@@ -161,7 +161,7 @@ async def test_users_page_shows_status_and_buttons(client: _TestClient) -> None:
             "activation_expires": later(24),
         },
     ]
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.get(USERS_URL, payload=users)
         page = await (await client.get("/users")).text()
 
@@ -215,7 +215,7 @@ async def activate(client: _TestClient, **form: str):  # noqa: ANN201
 
 @pytest.mark.integration
 async def test_activate(client: _TestClient) -> None:
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.post(ACTIVATE_URL, status=204)
         resp = await activate(
             client, code="kode", password="et-langt-passord", confirm="et-langt-passord"
@@ -246,7 +246,7 @@ async def test_activate(client: _TestClient) -> None:
 async def test_activate_checked_before_user_service(
     client: _TestClient, form: dict, message: str
 ) -> None:
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         resp = await activate(client, **form)
 
     assert resp.status == 200
@@ -266,7 +266,7 @@ async def test_activate_checked_before_user_service(
 async def test_activate_refused_by_user_service(
     client: _TestClient, status: int, message: str
 ) -> None:
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.post(ACTIVATE_URL, status=status, payload={"detail": "x"})
         resp = await activate(
             client, code="kode", password="et-langt-passord", confirm="et-langt-passord"
@@ -283,7 +283,7 @@ async def test_activate_refused_by_user_service(
 
 @pytest.mark.integration
 async def test_login_not_activated(client: _TestClient) -> None:
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.post(f"{USER_SERVICE_URL}/login", status=403)
         resp = await client.post(
             "/login", data={"username": "ola", "password": "x"}, allow_redirects=False
@@ -298,7 +298,7 @@ async def test_login_not_activated(client: _TestClient) -> None:
 
 @pytest.mark.integration
 async def test_adapter_create_user_without_password() -> None:
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.post(
             USERS_URL, status=201, headers={"Location": "/users/u1"}, payload=ACTIVATION
         )
@@ -310,7 +310,7 @@ async def test_adapter_create_user_without_password() -> None:
 
 @pytest.mark.integration
 async def test_adapter_create_activation_errors() -> None:
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.post(f"{USERS_URL}/u1/activation", status=404)
         with pytest.raises(Exception, match="Fant ikke brukeren"):
             await UserAdapter().create_activation("token", "u1")
@@ -341,7 +341,7 @@ async def test_activation_page_shows_username_for_the_browser(
 
 @pytest.mark.integration
 async def test_activate_with_username(client: _TestClient) -> None:
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.post(ACTIVATE_URL, status=204)
         resp = await activate(
             client,
@@ -375,7 +375,7 @@ async def test_users_page_has_no_delete_button_for_yourself(
         {"id": "u1", "username": "tester", "role": "admin", "activated": True},
         {"id": "u2", "username": "kari", "role": "admin", "activated": True},
     ]
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.get(USERS_URL, payload=users)
         page = await (await client.get("/users")).text()
 
@@ -386,7 +386,7 @@ async def test_users_page_has_no_delete_button_for_yourself(
 @pytest.mark.integration
 async def test_delete_yourself_refused_by_user_service(client: _TestClient) -> None:
     await login(client, "admin")
-    with mock_user_service() as mocked:
+    async with mock_user_service() as mocked:
         mocked.delete(f"{USERS_URL}/u1", status=409)
         resp = await client.post(
             "/users", data={"delete": "1", "id": "u1"}, allow_redirects=False
