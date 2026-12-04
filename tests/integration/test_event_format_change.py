@@ -967,3 +967,52 @@ async def test_rediger_oppsett_has_no_export(
     location = URL(resp.headers["Location"])
     assert location.path == "/settings"
     assert "Fant ikke malen" in location.query["informasjon"]
+
+
+# --- Copilot review of #244 --------------------------------------------------------
+
+
+@pytest.mark.integration
+async def test_subheadings_are_readable(admin: _TestClient, events_page: dict) -> None:
+    """Dark text on the grey configuration sub-headings (white was 1.5:1)."""
+    html = await (await admin.get(OPPSETT)).text()
+    assert ".format-subheading { color: #333; background-color: lightgray;" in html
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("source_exists", [True, False])
+async def test_bytt_mal_when_the_source_template_is_gone(
+    admin: _TestClient, events_page: dict, *, source_exists: bool
+) -> None:
+    """Without the source template, nothing is chosen, so any choice is a change."""
+    if not source_exists:
+        events_page["copy"]["based_on"] = "Slettet mal"
+    html = await (await admin.get(OPPSETT)).text()
+    form = html[html.index("Bytt mal</td>") :]
+    form = form[: form.index("</select>")]
+    placeholder = '<option value="" selected disabled>Velg mal</option>'
+    assert (placeholder in form) == (not source_exists)
+    assert (" selected>" in form) == source_exists  # the source template, if any
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("created_meanwhile", [True, False])
+async def test_seeding_when_another_admin_creates_the_template(
+    events_page: dict, monkeypatch: pytest.MonkeyPatch, *, created_meanwhile: bool
+) -> None:
+    """A duplicate refused because another admin page created it is no error."""
+    standard = CompetitionFormatAdapter().get_standard_competition_formats()
+
+    async def create(self, token, body):  # noqa: ANN001, ANN202
+        if created_meanwhile:  # the other request was first
+            events_page["templates"].append({**body, "id": f"other-{body['name']}"})
+        raise web.HTTPBadRequest(reason="Error - 400: already exist.")
+
+    monkeypatch.setattr(CompetitionFormatAdapter, "create_competition_format", create)
+    admin_user = {"token": "t", "role": "admin"}
+    if created_meanwhile:
+        templates = await get_format_templates(admin_user)
+        assert {f["name"] for f in standard} <= {t["name"] for t in templates}
+    else:
+        with pytest.raises(web.HTTPBadRequest, match="already exist"):
+            await get_format_templates(admin_user)

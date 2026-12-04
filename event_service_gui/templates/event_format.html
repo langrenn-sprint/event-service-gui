@@ -94,6 +94,10 @@
           <td width=150>Ny mal</td>
           <td>
             <select name="template" class="form-control" required>
+              {% if not templates | selectattr("name", "equalto", origin.based_on) | list %}
+                {# The template the copy came from is gone: nothing is chosen yet. #}
+                <option value="" selected disabled>Velg mal</option>
+              {% endif %}
               {% for template in templates %}
                 <option value="{{ template.name }}" {% if template.name == origin.based_on %}selected{% endif %}>{{ template.name }}</option>
               {% endfor %}
