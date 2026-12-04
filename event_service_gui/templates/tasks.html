@@ -43,7 +43,7 @@
         <td></td>
       </tr>
       <tr>
-        <td>1b. Arrangement: Sprint oppsett</td>
+        <td>1b. Arrangement: Rennformat (<a href="/events?event_id={{ event_id }}#format">se/endre</a>)</td>
         <td>
           <a href="https://youtube.com/clip/Ugkx2-IrmmOmhkmI87fbWHDuKzEiwFo3MfL_?si=YO7aqXHeFqbp2Ppd" target="_blank">
             <img src="../static/video.png" title="Video - Sprint oppsett" width="20" height="20">
@@ -55,12 +55,17 @@
         {% else %}
           <td></td>
           <td>
-              <form action=/settings method=get>
-                <input type="submit" value="  Rediger oppsett  " class="btn btn-default">
-              </form>
+              <a href="/events?event_id={{ event_id }}#format" class="btn btn-default">  Rediger oppsett  </a>
           </td>
         {% endif %}
-        <td>Mulighet for å tilpasse sprint oppsett, antall pr heat og tid-innstillinger</td>
+        <td>
+          {% if event_format %}
+            Format: <b>{{ event_format.name }}</b>{% if own_copy %}{% if origin.based_on %}, basert på {{ origin.based_on }}{% if origin.changed %}, endret{% endif %}{% endif %}{% else %} (bruker malen, ingen egen kopi){% endif %}<br>
+          {% else %}
+            <span id=red>Ingen format valgt</span><br>
+          {% endif %}
+          Mulighet for å tilpasse formatet for dette arrangementet: antall pr heat og tid-innstillinger
+        </td>
         <td></td>
       </tr>
       <tr>
