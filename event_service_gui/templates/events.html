@@ -54,7 +54,7 @@
               {% endfor %}
             </select>
           </td>
-          <td>Type arrangement</td>
+          <td>Arrangementet får sin egen kopi av malen. {% if missing_standard_formats %}<br><small>Standardformat som ikke er lastet inn: {{ missing_standard_formats | join(", ") }}.{% if is_admin %} Last dem inn under <a href="/settings">Formatmaler</a>.{% else %} En admin kan laste dem inn under Formatmaler.{% endif %}</small>{% endif %}</td>
         </tr>
         <tr>
           <td>Arrangør</td>
@@ -164,7 +164,7 @@
       <table>
         <tr>
           <td colspan=3 id=headerblue>
-            Bytt format
+            <a id=format></a>Bytt format (velg en annen mal)
           </td>
         </tr>
         <tr>
@@ -176,7 +176,11 @@
               {% endfor %}
             </select>
           </td>
-          <td>Arrangementet får sin egen kopi av formatet. Senere endringer i formatet under innstillinger endrer ikke arrangementet.</td>
+          <td>
+            Arrangementet får sin egen kopi av malen. Senere endringer i malen endrer ikke arrangementet.
+            {% if is_admin %}<a href="/settings">Administrer maler</a>{% endif %}
+            {% if missing_standard_formats %}<br><small>Standardformat som ikke er lastet inn: {{ missing_standard_formats | join(", ") }}.{% if is_admin %} Last dem inn under <a href="/settings">Formatmaler</a>.{% else %} En admin kan laste dem inn under Formatmaler.{% endif %}</small>{% endif %}
+          </td>
         </tr>
         <tr>
           <td></td>
@@ -202,7 +206,7 @@
     <table>
       <tr>
         <td id=headerblue>
-          Formatet til arrangementet: <b>{{ event_format.name }}</b>
+          Arrangementets eget format (kopi): <b>{{ event_format.name }}</b>
         </td>
       </tr>
       <tr>
@@ -228,13 +232,15 @@
       <br>
       <input type="submit" name=update_format value="  Lagre formatet  " class="btn btn-default">
     </form>
+    {% if is_admin %}
     <div id=spacer></div>
     <form action=/events method=post>
       <input type="hidden" name="event_id" value="{{ event.id }}">
       <input type=text name=new_name value="" placeholder="Navn på den nye malen" required>
       <input type="submit" name=save_as_template value="  Lagre som ny mal  " class="btn btn-default">
-      Lagrer formatet over som en ny mal under innstillinger. Eksisterende maler blir aldri overskrevet.
+      Lagrer formatet over som en ny mal under Formatmaler. Eksisterende maler blir aldri overskrevet.
     </form>
+    {% endif %}
     {% endif %}
     {% endif %}
   </div>

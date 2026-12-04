@@ -20,6 +20,7 @@ from .utils import (
     delete_time_events,
     error_message,
     get_event,
+    get_event_format_info,
     raise_error,
 )
 
@@ -42,13 +43,21 @@ class Tasks(web.View):
             event = await get_event(user["token"], event_id)
 
             task_status = await get_task_status(user["token"], event_id)
+            event_format, own_copy, origin = {}, False, {}
+            if event_id:
+                event_format, own_copy, origin = await get_event_format_info(
+                    user["token"], event
+                )
 
             return await aiohttp_jinja2.render_template_async(
                 "tasks.html",
                 self.request,
                 {
                     "lopsinfo": "Admin: Sette rennet",
+                    "origin": origin,
+                    "own_copy": own_copy,
                     "event": event,
+                    "event_format": event_format,
                     "event_id": event_id,
                     "informasjon": informasjon,
                     "task_status": task_status,
