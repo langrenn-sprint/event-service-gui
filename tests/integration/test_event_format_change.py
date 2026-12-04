@@ -302,13 +302,13 @@ async def test_change_format_on_events_page(
 
 
 def kompakt() -> dict:
-    """The standard format "Sprint kompakt", as stored in a service."""
+    """The standard format kompakt, stored as "Sprint kompakt" in a service."""
     c_format = json.loads(
         Path(
-            "event_service_gui/config/competition_format_individual_sprint.json"
+            "event_service_gui/config/standard_formats/individual_sprint/kompakt.json"
         ).read_text()
     )
-    return {**c_format, "id": "f1"}
+    return {**c_format, "id": "f1", "name": "Sprint kompakt"}
 
 
 @pytest.fixture
@@ -662,7 +662,10 @@ async def test_missing_standard_formats_hint(
 ) -> None:
     """Standard formats that aren't templates yet are named, with where to load them."""
     html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
-    hint = "Standardformat som ikke er lastet inn: Individual Sprint, Sprint alle til finale."
+    hint = (
+        "Standardformat som ikke er lastet inn: Sprint \u2013 alle til finale, "
+        "Sprint \u2013 kompakt, Sprint \u2013 steinar v2, Intervallstart \u2013 standard."
+    )
     assert hint in html
     assert 'Last dem inn under <a href="/settings">Formatmaler</a>' in html
 

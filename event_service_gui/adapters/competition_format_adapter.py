@@ -19,14 +19,19 @@ COMPETITION_FORMAT_SERVICE_URL = (
     f"http://{COMPETITION_FORMAT_HOST_SERVER}:{COMPETITION_FORMAT_HOST_PORT}"
 )
 
-# The standard formats, each with its own name. "Individual Sprint" and
-# "Interval Start" keep the names existing events refer to:
-STANDARD_FORMAT_FILES = [
-    "competition_format_sprint_steinar2.json",  # Individual Sprint
-    "competition_format_individual_sprint.json",  # Sprint kompakt
-    "competition_format_individual_sprint_all_to_finals.json",  # Sprint alle til finale
-    "competition_format_interval_start.json",  # Interval Start
-]
+# The standard formats are the files config/standard_formats/<datatype>/<name>.json.
+# A format's name is its type label, an en dash and the file name, e.g.
+# individual_sprint/steinar_v2.json is "Sprint \u2013 steinar v2".
+STANDARD_FORMATS_DIR = Path(__file__).parent.parent / "config" / "standard_formats"
+TYPE_LABELS = {"individual_sprint": "Sprint", "interval_start": "Intervallstart"}
+NAME_SEPARATOR = " \u2013 "  # an en dash
+
+
+def standard_format_name(file: Path) -> str:
+    """Return the name of the standard format in this file."""
+    return (
+        f"{TYPE_LABELS[file.parent.name]}{NAME_SEPARATOR}{file.stem.replace('_', ' ')}"
+    )
 
 
 class CompetitionFormatAdapter:
@@ -156,17 +161,31 @@ class CompetitionFormatAdapter:
             raise web.HTTPBadRequest(reason=f"Error - {resp.status}: {body['detail']}.")
 
     def get_standard_competition_formats(self) -> list[dict]:
-        """Get the standard competition formats from the config files."""
+        """Get the standard competition formats from the config files.
+
+        The name comes from the file (see standard_format_name), and the
+        file's datatype must be that of its folder.
+        """
         standard_formats = []
-        for file_name in STANDARD_FORMAT_FILES:
-            config_file = Path(f"{Path.cwd()}/event_service_gui/config/{file_name}")
+        for file in sorted(STANDARD_FORMATS_DIR.glob("*/*.json")):
             try:
-                with config_file.open() as json_file:
-                    standard_formats.append(json.load(json_file))
+                with file.open() as json_file:
+                    standard_format = json.load(json_file)
             except Exception as e:
-                error_text = f"Standard competition format {config_file} not found."
+                error_text = f"Standard competition format {file} could not be read."
                 logging.exception(error_text)
                 raise Exception(error_text) from e
+            if (
+                file.parent.name not in TYPE_LABELS
+                or standard_format.get("datatype") != file.parent.name
+            ):
+                error_text = (
+                    f"Standard competition format {file} has datatype "
+                    f"{standard_format.get('datatype')}, not {file.parent.name}."
+                )
+                raise Exception(error_text)
+            standard_format["name"] = standard_format_name(file)
+            standard_formats.append(standard_format)
         return standard_formats
 
     async def update_competition_format(self, token: str, request_body: dict) -> str:
