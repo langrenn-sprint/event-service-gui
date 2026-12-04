@@ -1,6 +1,7 @@
 """Resource module for main view."""
 
 import logging
+from urllib.parse import urlencode
 
 import aiohttp_jinja2
 from aiohttp import web
@@ -35,6 +36,7 @@ class Settings(web.View):
             competition_formats = (
                 await CompetitionFormatAdapter().get_competition_formats(user["token"])
             )
+            competition_formats.sort(key=lambda c: c["name"].casefold())
             for c_format in competition_formats:
                 add_qualification_texts(c_format)
 
@@ -59,6 +61,7 @@ class Settings(web.View):
         user = await check_login(self)
 
         informasjon = ""
+        anchor = ""
         try:
             form = await self.request.post()
             logging.debug(f"Form {form}")
@@ -77,10 +80,12 @@ class Settings(web.View):
                 informasjon = await adapter.update_competition_format(
                     user["token"], format_from_form(form)
                 )
+                anchor = f"#format-{form['id']}"  # back to the saved format
         except Exception as e:
             informasjon = error_message(self, e)
 
-        raise web.HTTPSeeOther(location=f"/settings?informasjon={informasjon}")
+        query = urlencode({"informasjon": informasjon})
+        raise web.HTTPSeeOther(location=f"/settings?{query}{anchor}")
 
 
 async def copy_competition_format(token: str, format_id: str, new_name: str) -> str:

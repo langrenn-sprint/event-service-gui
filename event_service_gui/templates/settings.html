@@ -4,7 +4,7 @@
 {% block titlemain %} <img id=menu_icon src="../static/icon_settings.png"> {{ lopsinfo }}{% endblock %}
 {% block headercontainer %}{{ lopsinfo }} <img id=header_icon src="../static/icon_settings.png"> {% endblock %}
 {% block refresh %}{% endblock %}
-{% block max_width %}1200{% endblock %}
+{% block max_width %}1440{% endblock %}
 {% block content %}
   <div id=spacer></div>
     <p>
@@ -21,9 +21,34 @@
       </form>
     </div>
     <div id=spacer></div>
-    <div class="w3-container">
-      <table>
+    <div class="format-search">
+      <label>Søk på navn
+        <input type=search id=format-search class="form-control" placeholder="F.eks. sprint" autocomplete=off>
+      </label>
+      <label>Type
+        <select id=format-type class="form-control">
+          <option value="">Alle</option>
+          <option value="individual_sprint">Sprint</option>
+          <option value="interval_start">Intervallstart</option>
+        </select>
+      </label>
+      <span id=format-count class="text-muted">{{ competition_formats | length }} formater</span>
+    </div>
+    <div class="format-layout">
+      <nav class="format-menu" aria-label="Formater">
+        <ul>
+          {% for c_format in competition_formats %}
+            <li data-name="{{ c_format.name | lower }}" data-type="{{ c_format.datatype }}">
+              <a href="#format-{{ c_format.id }}">{{ c_format.name }}</a>
+            </li>
+          {% endfor %}
+        </ul>
+      </nav>
+      <div class="format-list">
+        <p id=format-none class="text-muted" hidden>Ingen formater passer søket.</p>
         {% for c_format in competition_formats %}
+        <section class="format-block" id="format-{{ c_format.id }}" data-name="{{ c_format.name | lower }}" data-type="{{ c_format.datatype }}">
+        <table>
           <tr id=spacer>
           </tr>
           <tr>
@@ -53,7 +78,46 @@
             </form>
           </td>
         </tr>
-      {% endfor %}
-    </table>
-  </div>
+        </table>
+        </section>
+        {% endfor %}
+      </div>
+    </div>
+    <style>
+      .format-search { display: flex; gap: 16px; align-items: flex-end; margin-bottom: 12px; }
+      .format-search label { font-weight: normal; margin: 0; }
+      .format-layout { display: flex; gap: 20px; align-items: flex-start; }
+      .format-menu { flex: 0 0 220px; position: sticky; top: 50px; max-height: calc(100vh - 70px); overflow-y: auto; }
+      .format-menu ul { list-style: none; padding: 0; margin: 0; }
+      .format-menu li a { display: block; padding: 4px 8px; border-left: 3px solid transparent; }
+      .format-menu li a:hover { border-left-color: #337ab7; background: #f5f5f5; }
+      .format-list { flex: 1; min-width: 0; }
+      .format-block { scroll-margin-top: 60px; }
+    </style>
+    <script>
+      // Show the formats (and menu items) whose name contains the search
+      // text and whose type matches the filter.
+      (function () {
+        const search = document.getElementById("format-search");
+        const type = document.getElementById("format-type");
+        const count = document.getElementById("format-count");
+        const none = document.getElementById("format-none");
+        const items = document.querySelectorAll(".format-block, .format-menu li");
+        const total = document.querySelectorAll(".format-block").length;
+        function filter() {
+          const text = search.value.trim().toLowerCase();
+          let shown = 0;
+          items.forEach(function (item) {
+            const match = item.dataset.name.includes(text)
+              && (!type.value || item.dataset.type === type.value);
+            item.hidden = !match;
+            if (match && item.classList.contains("format-block")) { shown += 1; }
+          });
+          count.textContent = shown === total ? total + " formater" : "Viser " + shown + " av " + total;
+          none.hidden = shown > 0;
+        }
+        search.addEventListener("input", filter);
+        type.addEventListener("change", filter);
+      })();
+    </script>
 {% endblock %}
