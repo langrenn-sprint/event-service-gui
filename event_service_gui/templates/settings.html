@@ -21,19 +21,6 @@
       </form>
     </div>
     <div id=spacer></div>
-    <div class="format-search">
-      <label>Søk på navn
-        <input type=search id=format-search class="form-control" placeholder="F.eks. sprint" autocomplete=off>
-      </label>
-      <label>Type
-        <select id=format-type class="form-control">
-          <option value="">Alle</option>
-          <option value="individual_sprint">Sprint</option>
-          <option value="interval_start">Intervallstart</option>
-        </select>
-      </label>
-      <span id=format-count class="text-muted">{{ competition_formats | length }} formater</span>
-    </div>
     <div class="format-layout">
       <nav class="format-menu" aria-label="Formater">
         <ul>
@@ -45,6 +32,19 @@
         </ul>
       </nav>
       <div class="format-list">
+        <div class="format-search">
+          <label class="format-search-name">Søk på navn
+            <input type=search id=format-search class="form-control" placeholder="F.eks. sprint" autocomplete=off>
+          </label>
+          <label>Type
+            <select id=format-type class="form-control">
+              <option value="">Alle</option>
+              <option value="individual_sprint">Sprint</option>
+              <option value="interval_start">Intervallstart</option>
+            </select>
+          </label>
+          <span id=format-count class="text-muted">{{ competition_formats | length }} formater</span>
+        </div>
         <p id=format-none class="text-muted" hidden>Ingen formater passer søket.</p>
         {% for c_format in competition_formats %}
         <section class="format-block" id="format-{{ c_format.id }}" data-name="{{ c_format.name | lower }}" data-type="{{ c_format.datatype }}">
@@ -85,14 +85,16 @@
     </div>
     <style>
       /* The search stays on top of the list while scrolling, below the page's
-         sticky menu bar; --format-offset is where the content below it starts
-         (set by the script from the real heights). */
-      .format-search { display: flex; gap: 16px; align-items: flex-end; padding: 8px 0; margin-bottom: 4px;
+         sticky menu bar. --menu-top is just below that bar, --format-offset
+         just below the search (set by the script from the real heights). */
+      .format-search { display: flex; gap: 16px; align-items: flex-end; padding: 0 0 8px; margin-bottom: 4px;
                        position: sticky; top: 0; z-index: 97; background: white; border-bottom: 1px solid #ddd; }
+      .format-search-name { flex: 1; }
+      .format-search-name input { width: 100%; }
       .format-search label { font-weight: normal; margin: 0; }
       .format-layout { display: flex; gap: 20px; align-items: flex-start; }
-      .format-menu { flex: 0 0 220px; position: sticky; top: var(--format-offset, 110px);
-                     max-height: calc(100vh - var(--format-offset, 110px) - 10px); overflow-y: auto; }
+      .format-menu { flex: 0 0 220px; position: sticky; top: var(--menu-top, 50px);
+                     max-height: calc(100vh - var(--menu-top, 50px) - 10px); overflow-y: auto; }
       .format-menu ul { list-style: none; padding: 0; margin: 0; }
       .format-menu li a { display: block; padding: 4px 8px; border-left: 3px solid transparent; }
       .format-menu li a:hover { border-left-color: #337ab7; background: #f5f5f5; }
@@ -124,13 +126,14 @@
         search.addEventListener("input", filter);
         type.addEventListener("change", filter);
 
-        // Put the search bar just below the sticky menu bar, and the menu and
-        // jump targets just below the search bar.
+        // Put the search bar and the menu just below the sticky menu bar, and
+        // the jump targets just below the search bar.
         const bar = document.querySelector(".format-search");
         function place() {
           const menuBar = document.querySelector(".w3-container-sticky");
           const menuBarHeight = menuBar ? menuBar.offsetHeight : 0;
           bar.style.top = menuBarHeight + "px";
+          document.documentElement.style.setProperty("--menu-top", menuBarHeight + 8 + "px");
           document.documentElement.style.setProperty(
             "--format-offset", menuBarHeight + bar.offsetHeight + 8 + "px");
         }
