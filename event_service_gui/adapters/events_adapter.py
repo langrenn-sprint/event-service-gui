@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo
 from aiohttp import ClientSession, hdrs, web
 from multidict import MultiDict
 
-from .competition_format_adapter import CompetitionFormatAdapter
 from .ids import require_id
 
 EVENTS_HOST_SERVER = os.getenv("EVENTS_HOST_SERVER", "localhost")
@@ -137,22 +136,6 @@ class EventsAdapter:
             body = await resp.json()
             logging.error(f"{servicename} failed - {resp.status} - {body}")
             raise web.HTTPBadRequest(reason=f"Error - {resp.status}: {body['detail']}.")
-
-    async def get_competition_format(self, token: str, event: dict) -> dict:
-        """Get the event's competition format, {} if none.
-
-        The event's own copy is used if it has one. Otherwise the global
-        format with the event's format name, as for events created before
-        events got their own copy.
-        """
-        event_format = await self.get_event_format(token, event["id"])
-        if event_format:
-            return event_format
-        if not event.get("competition_format"):
-            return {}
-        return await CompetitionFormatAdapter().get_competition_format_by_name(
-            token, event["competition_format"]
-        )
 
     async def set_event_format(
         self, token: str, event_id: str, competition_format: dict

@@ -1,7 +1,5 @@
-"""Resource module for main view."""
+"""Resource module for the format templates (formatmaler), for admin."""
 
-import logging
-from urllib.parse import urlencode
 
 import aiohttp_jinja2
 from aiohttp import web
@@ -9,14 +7,13 @@ from aiohttp import web
 from event_service_gui.adapters import CompetitionFormatAdapter
 
 from .utils import (
-    add_qualification_texts,
-    check_login,
-    error_message,
-    format_from_form,
+    check_admin,
     get_event,
-    load_standard_competition_formats,
+    get_format_templates,
     raise_error,
 )
+
+ADMIN_ONLY = "Kun admin har tilgang til Formatmaler. Logg inn som admin."
 
 
 class Settings(web.View):
@@ -29,22 +26,23 @@ class Settings(web.View):
         except Exception:
             informasjon = ""
 
-        user = await check_login(self)
+        user = await check_admin(self, ADMIN_ONLY)
         try:
             event = await get_event(user["token"], "")
             event["name"] = "Formatmaler"
-            competition_formats = (
-                await CompetitionFormatAdapter().get_competition_formats(user["token"])
-            )
-            competition_formats.sort(key=lambda c: c["name"].casefold())
-            for c_format in competition_formats:
-                add_qualification_texts(c_format)
+            # The templates from the files are created here when missing:
+            competition_formats = await get_format_templates(user)
+            standard_names = {
+                f["name"]
+                for f in CompetitionFormatAdapter().get_standard_competition_formats()
+            }
 
             return await aiohttp_jinja2.render_template_async(
                 "settings.html",
                 self.request,
                 {
                     "competition_formats": competition_formats,
+                    "standard_names": standard_names,
                     "event": event,
                     "event_id": "",
                     "informasjon": informasjon,
@@ -54,38 +52,6 @@ class Settings(web.View):
             )
         except Exception as e:
             raise_error(self, e)
-
-    async def post(self) -> web.Response:
-        """Post route function that creates a collection of klasses."""
-        # check login
-        user = await check_login(self)
-
-        informasjon = ""
-        anchor = ""
-        try:
-            form = await self.request.post()
-            logging.debug(f"Form {form}")
-            adapter = CompetitionFormatAdapter()
-            if "load_standard" in form:
-                informasjon = await load_standard_competition_formats(user["token"])
-            elif "copy" in form:
-                informasjon = await copy_competition_format(
-                    user["token"], str(form["id"]), str(form["new_name"])
-                )
-            elif "delete" in form:
-                informasjon = await adapter.delete_competition_format(
-                    user["token"], str(form["id"])
-                )
-            elif "update" in form:
-                informasjon = await adapter.update_competition_format(
-                    user["token"], format_from_form(form)
-                )
-                anchor = f"#format-{form['id']}"  # back to the saved format
-        except Exception as e:
-            informasjon = error_message(self, e)
-
-        query = urlencode({"informasjon": informasjon})
-        raise web.HTTPSeeOther(location=f"/settings?{query}{anchor}")
 
 
 async def copy_competition_format(token: str, format_id: str, new_name: str) -> str:

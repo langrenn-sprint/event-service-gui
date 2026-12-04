@@ -1,0 +1,70 @@
+{% extends "open_base_new.html" %}
+
+{% block titleheader %}Formatmal: {{ c_format.name }}{% endblock %}
+{% block titlemain %} <img id=menu_icon src="../static/icon_settings.png"> {{ lopsinfo }}{% endblock %}
+{% block headercontainer %}{{ lopsinfo }} <img id=header_icon src="../static/icon_settings.png"> {% endblock %}
+{% block refresh %}{% endblock %}
+{% block max_width %}1200{% endblock %}
+{% block content %}
+  <div id=spacer></div>
+  <p><a href="/settings">Tilbake til Formatmaler</a></p>
+  <table>
+    <tr>
+      <td id=headerblack>
+        Mal: <b>{{ c_format.name }}</b>
+        ({% if c_format.datatype == "interval_start" %}intervallstart{% elif c_format.datatype == "individual_sprint" %}sprint{% else %}{{ c_format.datatype }}{% endif %})
+      </td>
+    </tr>
+    <tr>
+      <td>
+        {% if standard_file %}
+          Malen kommer fra fila <code>config/standard_formats/{{ standard_file[0] }}/{{ standard_file[1] }}</code>.
+          Endringer her endrer ikke fila. For å endre fila: eksporter JSON, og erstatt fila i repoet med den nedlastede.
+          Slettes malen, opprettes den igjen fra fila neste gang en admin åpner Formatmaler.
+        {% else %}
+          Malen er laget her. For å gjøre den til en standardmal: eksporter JSON, og legg fila i <code>config/standard_formats/{{ c_format.datatype }}/</code> i repoet.
+        {% endif %}
+        Arrangementer som har valgt malen, har sin egen kopi og endres ikke.
+      </td>
+    </tr>
+  </table>
+
+  <div id=spacer></div>
+  <form action=/format_template method=post class="track-changes">
+    {% with show_name=True %}{% include "_format_fields.html" %}{% endwith %}
+    <input type="submit" name=update value="  Lagre  " class="btn btn-default" data-save>
+  </form>
+
+  <div id=spacer></div>
+  <table>
+    <tr><td colspan=2 id=headerblack>Andre handlinger</td></tr>
+    <tr>
+      <td width=150>Kopier</td>
+      <td>
+        <form action=/format_template method=post style="display:inline" class="track-changes">
+          <input type=hidden name=id value="{{ c_format.id }}">
+          <input type=text name=new_name value="" placeholder="Navn på kopien" required>
+          <input type="submit" name=copy value="  Kopier  " class="btn btn-default" data-save>
+        </form>
+        Lager en ny mal med de samme innstillingene, og åpner den.
+      </td>
+    </tr>
+    <tr>
+      <td>Eksporter</td>
+      <td>
+        <a href="/format_export?id={{ c_format.id }}" class="btn btn-default">  Eksporter JSON  </a>
+        Laster ned malen som en JSON-fil til nedlastingsmappen din.
+        For å gjøre den til en standardmal: legg fila i <code>config/standard_formats/{{ c_format.datatype }}/</code> i repoet (event-service-gui) og få endringen inn der.
+      </td>
+    </tr>
+    <tr>
+      <td>Slett</td>
+      <td>
+        <form action=/format_template method=post style="display:inline" onsubmit='return confirm({{ ("Slette malen " ~ c_format.name ~ "? Arrangementer som har sin egen kopi av malen blir ikke endret.") | tojson }});'>
+          <input type=hidden name=id value="{{ c_format.id }}">
+          <input type="submit" name=delete value="  Slett  " class="btn btn-warning">
+        </form>
+      </td>
+    </tr>
+  </table>
+{% endblock %}
