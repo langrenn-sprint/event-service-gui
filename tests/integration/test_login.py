@@ -9,7 +9,7 @@ import pytest
 from aiohttp import ClientResponse
 from aiohttp.test_utils import TestClient as _TestClient
 from aiohttp_session import Session
-from aioresponses import aioresponses
+from .fake_http import FakeHttp
 
 from event_service_gui import create_app
 from event_service_gui.adapters import UserAdapter
@@ -35,7 +35,7 @@ async def login(
     data = {"username": "tester", "password": "pw"}
     if next_path is not None:
         data["next"] = next_path
-    with aioresponses(passthrough=["http://127.0.0.1"]) as m:
+    async with FakeHttp(passthrough=["http://127.0.0.1"]) as m:
         m.post(f"{USER_SERVICE_URL}/login", payload={"token": token})
         return await client.post("/login", data=data, allow_redirects=False)
 
@@ -183,7 +183,7 @@ async def test_logged_in_user_gets_page(client: _TestClient) -> None:
     /users is admin-only (#199), so the user is admin.
     """
     await login(client, valid_token(role="admin"))
-    with aioresponses(passthrough=["http://127.0.0.1"]) as m:
+    async with FakeHttp(passthrough=["http://127.0.0.1"]) as m:
         m.get(f"{USER_SERVICE_URL}/users", payload=[])
         resp = await client.get("/users", allow_redirects=False)
     assert resp.status == 200

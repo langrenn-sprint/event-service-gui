@@ -3,14 +3,14 @@
 import base64
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from aiohttp import ClientConnectionError
 from aiohttp.test_utils import TestClient as _TestClient
 from aiohttp_session import Session
-from aioresponses import aioresponses
+from .fake_http import FakeHttp
 from yarl import URL
 
 from event_service_gui.adapters.user_adapter import token_needs_renewal
@@ -47,8 +47,8 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 
 @pytest.fixture
-def mocked() -> Iterator[aioresponses]:
-    with aioresponses(passthrough=["http://127.0.0.1"]) as m:
+async def mocked() -> AsyncIterator[FakeHttp]:
+    async with FakeHttp(passthrough=["http://127.0.0.1"]) as m:
         yield m
 
 
@@ -64,7 +64,7 @@ def token_at(clock_time: float, name: str) -> str:
     )
 
 
-async def login(client: _TestClient, mocked: aioresponses, token: str) -> None:
+async def login(client: _TestClient, mocked: FakeHttp, token: str) -> None:
     mocked.post(f"{USER_SERVICE_URL}/login", payload={"token": token})
     resp = await client.post(
         "/login", data={"username": "tester", "password": "pw"}, allow_redirects=False
@@ -72,7 +72,7 @@ async def login(client: _TestClient, mocked: aioresponses, token: str) -> None:
     assert resp.status == 303
 
 
-def calls(mocked: aioresponses, method: str, url: str) -> list:
+def calls(mocked: FakeHttp, method: str, url: str) -> list:
     return mocked.requests.get((method, URL(url)), [])
 
 
@@ -80,7 +80,7 @@ def bearer(call) -> str:
     return dict(call.kwargs["headers"])["Authorization"]
 
 
-async def get_users_page(client: _TestClient, mocked: aioresponses):
+async def get_users_page(client: _TestClient, mocked: FakeHttp):
     mocked.get(USERS_URL, payload=[])
     return await client.get("/users", allow_redirects=False)
 
@@ -131,7 +131,7 @@ def test_skip_token_renewal(path: str, skip: bool) -> None:
 
 @pytest.mark.integration
 async def test_no_renewal_before_half_lifetime(
-    client: _TestClient, mocked: aioresponses, clock: Clock
+    client: _TestClient, mocked: FakeHttp, clock: Clock
 ) -> None:
     old = token_at(time.time(), "old")
     await login(client, mocked, old)
@@ -144,7 +144,7 @@ async def test_no_renewal_before_half_lifetime(
 
 @pytest.mark.integration
 async def test_renewal_after_half_lifetime(
-    client: _TestClient, mocked: aioresponses, clock: Clock
+    client: _TestClient, mocked: FakeHttp, clock: Clock
 ) -> None:
     old = token_at(time.time(), "old")
     await login(client, mocked, old)
@@ -175,7 +175,7 @@ async def test_renewal_after_half_lifetime(
 
 @pytest.mark.integration
 async def test_renewal_refused_logs_out(
-    client: _TestClient, mocked: aioresponses, clock: Clock
+    client: _TestClient, mocked: FakeHttp, clock: Clock
 ) -> None:
     await login(client, mocked, token_at(time.time(), "old"))
     clock.offset = LIFETIME / 2 + 60
@@ -200,7 +200,7 @@ async def test_renewal_refused_logs_out(
     ["/system/status", "/video_events", "/timing_info?action=DNS&event_id=e1"],
 )
 async def test_renewal_refused_in_request_from_page_gives_401(
-    client: _TestClient, mocked: aioresponses, clock: Clock, path: str
+    client: _TestClient, mocked: FakeHttp, clock: Clock, path: str
 ) -> None:
     """XMLHttpRequest and fetch get 401 with JSON, not the login page.
 
@@ -235,7 +235,7 @@ async def test_renewal_refused_in_request_from_page_gives_401(
     ],
 )
 async def test_renewal_error_keeps_token(
-    client: _TestClient, mocked: aioresponses, clock: Clock, renew_response: dict
+    client: _TestClient, mocked: FakeHttp, clock: Clock, renew_response: dict
 ) -> None:
     old = token_at(time.time(), "old")
     await login(client, mocked, old)
@@ -250,7 +250,7 @@ async def test_renewal_error_keeps_token(
 
 @pytest.mark.integration
 async def test_expired_token_is_not_renewed(
-    client: _TestClient, mocked: aioresponses, clock: Clock
+    client: _TestClient, mocked: FakeHttp, clock: Clock
 ) -> None:
     """A session without activity still expires with the token."""
     await login(client, mocked, token_at(time.time(), "old"))
@@ -264,7 +264,7 @@ async def test_expired_token_is_not_renewed(
 @pytest.mark.integration
 @pytest.mark.parametrize("path", ["/ping", "/login", "/static/styles.css"])
 async def test_skipped_paths_do_not_renew(
-    client: _TestClient, mocked: aioresponses, clock: Clock, path: str
+    client: _TestClient, mocked: FakeHttp, clock: Clock, path: str
 ) -> None:
     await login(client, mocked, token_at(time.time(), "old"))
     clock.offset = LIFETIME / 2 + 60
@@ -275,7 +275,7 @@ async def test_skipped_paths_do_not_renew(
 
 @pytest.mark.integration
 async def test_not_logged_in_does_not_renew(
-    client: _TestClient, mocked: aioresponses
+    client: _TestClient, mocked: FakeHttp
 ) -> None:
     resp = await client.get("/", allow_redirects=False)
     # There is no event-service in this test, so the main page shows its error

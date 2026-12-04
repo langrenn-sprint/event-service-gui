@@ -39,7 +39,6 @@ Repository = "https://github.com/langrenn-sprint/event-service-gui"
 dev = [
     "Pygments>=2.10.0",
     "aiohttp-devtools>=1.0.post0",
-    "aioresponses>=0.7.2",
     "codecov>=2.1.10",
     "coverage>=7.1.0",
     "docker>=7.0.0",

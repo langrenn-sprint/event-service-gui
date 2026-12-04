@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from aiohttp.test_utils import TestClient as _TestClient
-from aioresponses import aioresponses
+from .fake_http import FakeHttp
 
 from event_service_gui.adapters import ServiceHealthAdapter, SystemStatusAdapter
 from event_service_gui.adapters.user_adapter import get_role_from_token
@@ -444,7 +444,7 @@ def test_get_role_from_token() -> None:
 
 
 async def login(client: _TestClient, role: str) -> None:
-    with aioresponses(passthrough=["http://127.0.0.1"]) as m:
+    async with FakeHttp(passthrough=["http://127.0.0.1"]) as m:
         m.post(
             f"{USER_SERVICE_URL}/login",
             payload={

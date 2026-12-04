@@ -6,7 +6,7 @@ import json
 import pytest
 from aiohttp import ClientConnectionError
 from aiohttp.test_utils import TestClient as _TestClient
-from aioresponses import aioresponses
+from .fake_http import FakeHttp
 
 from event_service_gui.adapters import ServiceHealthAdapter
 from event_service_gui.adapters.service_health_adapter import HEALTH_CHECKS, HealthCheck
@@ -48,7 +48,7 @@ def health(
 
 @pytest.mark.integration
 async def test_health_ok(events_host) -> None:
-    with aioresponses() as m:
+    async with FakeHttp() as m:
         m.get(f"{URL}/ping", status=200, body="OK")
         m.get(f"{URL}/ready", status=200, body="OK")
         result = await ServiceHealthAdapter(checks=(CHECK,)).check_services()
@@ -61,7 +61,7 @@ async def test_health_ok(events_host) -> None:
 
 @pytest.mark.integration
 async def test_health_ready_failed(events_host) -> None:
-    with aioresponses() as m:
+    async with FakeHttp() as m:
         m.get(f"{URL}/ping", status=200, body="OK")
         m.get(f"{URL}/ready", status=500)
         result = await ServiceHealthAdapter(checks=(CHECK,)).check_services()
@@ -71,7 +71,7 @@ async def test_health_ready_failed(events_host) -> None:
 
 @pytest.mark.integration
 async def test_health_connection_failed(events_host) -> None:
-    with aioresponses() as m:
+    async with FakeHttp() as m:
         m.get(f"{URL}/ping", exception=ClientConnectionError("refused"))
         result = await ServiceHealthAdapter(checks=(CHECK,)).check_services()
     assert result[0]["status"] == "failed"
@@ -83,7 +83,7 @@ async def test_health_timeout(events_host) -> None:
     async def slow(url, **kwargs) -> None:
         await asyncio.sleep(5)
 
-    with aioresponses() as m:
+    async with FakeHttp() as m:
         m.get(f"{URL}/ping", callback=slow)
         result = await ServiceHealthAdapter(
             checks=(CHECK,), timeout=0.1
@@ -105,7 +105,7 @@ async def test_health_checks_in_parallel(monkeypatch: pytest.MonkeyPatch) -> Non
     async def slow(url, **kwargs) -> None:
         await asyncio.sleep(5)
 
-    with aioresponses() as m:
+    async with FakeHttp() as m:
         m.get(f"{URL}/ping", callback=slow)
         m.get("http://race-service:8000/ping", callback=slow)
         loop = asyncio.get_running_loop()
