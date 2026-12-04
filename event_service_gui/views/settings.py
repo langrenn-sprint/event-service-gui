@@ -31,7 +31,7 @@ class Settings(web.View):
         user = await check_login(self)
         try:
             event = await get_event(user["token"], "")
-            event["name"] = "Globale innstillinger"
+            event["name"] = "Formatmaler"
             competition_formats = (
                 await CompetitionFormatAdapter().get_competition_formats(user["token"])
             )
@@ -46,7 +46,7 @@ class Settings(web.View):
                     "event": event,
                     "event_id": "",
                     "informasjon": informasjon,
-                    "lopsinfo": "Globale innstillinger",
+                    "lopsinfo": "Formatmaler",
                     "username": user["name"],
                 },
             )

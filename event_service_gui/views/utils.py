@@ -1419,3 +1419,27 @@ def get_config_from_form(form: dict, rank_type: str) -> list:
         }
         race_settings.append(new_set)
     return race_settings
+
+
+async def get_event_format_info(token: str, event: dict) -> tuple[dict, bool, dict]:
+    """Return the event's format, whether it is its own copy, and its origin.
+
+    An older event without its own copy shows the global format with its
+    name; saving it gives the event its own copy.
+    """
+    event_format = await EventsAdapter().get_event_format(token, event["id"])
+    own_copy = bool(event_format)
+    if not own_copy:
+        event_format = await EventsAdapter().get_competition_format(token, event)
+    origin = await get_format_origin(token, event_format) if own_copy else {}
+    return event_format, own_copy, origin
+
+
+def get_missing_standard_formats(competition_formats: list) -> list[str]:
+    """Return the names of the standard formats that aren't templates yet."""
+    names = {c["name"] for c in competition_formats}
+    return [
+        f["name"]
+        for f in CompetitionFormatAdapter().get_standard_competition_formats()
+        if f["name"] not in names
+    ]

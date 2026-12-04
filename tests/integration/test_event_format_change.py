@@ -25,6 +25,7 @@ from event_service_gui.adapters import (
     StartAdapter,
     TimeEventsAdapter,
 )
+from event_service_gui.views import tasks
 from event_service_gui.views.utils import change_event_format
 
 from .test_system_status import login
@@ -592,3 +593,93 @@ async def test_ranked_configs_shown_without_non_ranked(
     assert query["informasjon"] == "Formatet for arrangementet er lagret."
     assert backend.event_format is not None
     assert backend.event_format["race_config_non_ranked"] == []
+
+
+# --- Finding the templates and the event's format (teammate feedback) -------------
+
+
+@pytest.fixture
+def tasks_page(events_page: dict, monkeypatch: pytest.MonkeyPatch) -> dict:
+    """The tasks page, without its task status lookups."""
+
+    async def get_task_status(token, event_id):  # noqa: ANN001, ANN202
+        return {"done_6": False}
+
+    monkeypatch.setattr(tasks, "get_task_status", get_task_status)
+    return events_page
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("copy", "expected"),
+    [
+        ("same", "Format: <b>Sprint kompakt</b>, basert på Sprint kompakt<br>"),
+        (
+            "changed",
+            "Format: <b>Sprint kompakt</b>, basert på Sprint kompakt, endret<br>",
+        ),
+        ("none", "Format: <b>Sprint kompakt</b> (bruker malen, ingen egen kopi)<br>"),
+    ],
+)
+async def test_tasks_page_shows_the_event_format(
+    admin: _TestClient, tasks_page: dict, copy: str, expected: str
+) -> None:
+    """Step 1b shows the event's format and leads to it, not to the templates."""
+    if copy == "changed":
+        tasks_page["copy"]["time_between_heats"] = "00:09:00"
+    elif copy == "none":
+        tasks_page["copy"] = {}
+    html = await (await admin.get(f"/tasks?event_id={EVENT_ID}")).text()
+    assert "1b. Arrangement: Rennformat" in html
+    assert expected in html
+    assert f'href="/events?event_id={EVENT_ID}#format" class="btn' in html
+    assert "action=/settings" not in html
+
+
+@pytest.mark.integration
+async def test_templates_menu_and_links_for_admin_only(
+    admin: _TestClient, events_page: dict
+) -> None:
+    """Only admin may change templates in competition-format-service."""
+    url = f"/events?event_id={EVENT_ID}"
+    html = await (await admin.get(url)).text()
+    assert '<a id="myFormats" href="/settings">Formatmaler</a>' in html
+    assert '<a href="/settings">Administrer maler</a>' in html
+    assert "name=save_as_template" in html
+    assert "id=format" in html
+
+    await login(admin, "event-admin")  # the same client, now as event-admin
+    html = await (await admin.get(url)).text()
+    assert "myFormats" not in html
+    assert "Administrer maler" not in html
+    assert "name=save_as_template" not in html
+    assert "name=change_format" in html  # event-admin still chooses the format
+
+
+@pytest.mark.integration
+async def test_missing_standard_formats_hint(
+    admin: _TestClient, events_page: dict
+) -> None:
+    """Standard formats that aren't templates yet are named, with where to load them."""
+    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
+    hint = "Standardformat som ikke er lastet inn: Individual Sprint, Sprint alle til finale."
+    assert hint in html
+    assert 'Last dem inn under <a href="/settings">Formatmaler</a>' in html
+
+    events_page["templates"] = [
+        {"id": f"f{i}", **f}
+        for i, f in enumerate(
+            CompetitionFormatAdapter().get_standard_competition_formats()
+        )
+    ]
+    html = await (await admin.get(f"/events?event_id={EVENT_ID}")).text()
+    assert "Standardformat som ikke er lastet inn" not in html
+
+
+@pytest.mark.integration
+async def test_templates_page_explains_itself(
+    admin: _TestClient, events_page: dict
+) -> None:
+    html = await (await admin.get("/settings")).text()
+    assert "<title>Formatmaler" in html or ">Formatmaler<" in html
+    assert "Et arrangement får sin egen kopi av malen det velger" in html

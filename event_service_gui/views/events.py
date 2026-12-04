@@ -16,7 +16,8 @@ from .utils import (
     error_message,
     format_from_form,
     get_event,
-    get_format_origin,
+    get_event_format_info,
+    get_missing_standard_formats,
     load_standard_competition_formats,
     raise_error,
     save_event_format_as_template,
@@ -57,11 +58,13 @@ class Events(web.View):
                 create_new = False
 
             competition_formats = await get_competition_formats(user["token"])
+            missing_standard_formats = get_missing_standard_formats(competition_formats)
             event_format, own_copy, origin = {}, False, {}
             if event_id:
                 event_format, own_copy, origin = await get_event_format_info(
                     user["token"], event
                 )
+                add_qualification_texts(event_format)
 
             return await aiohttp_jinja2.render_template_async(
                 "events.html",
@@ -71,6 +74,7 @@ class Events(web.View):
                     "competition_formats": competition_formats,
                     "create_new": create_new,
                     "local_time_now": local_time_now,
+                    "missing_standard_formats": missing_standard_formats,
                     "lopsinfo": "Informasjon",
                     "origin": origin,
                     "own_copy": own_copy,
@@ -187,18 +191,3 @@ async def get_competition_formats(token: str) -> list:
             token
         )
     return competition_formats
-
-
-async def get_event_format_info(token: str, event: dict) -> tuple[dict, bool, dict]:
-    """Return the event's format, whether it is its own copy, and its origin.
-
-    An older event without its own copy shows the global format with its
-    name; saving it gives the event its own copy.
-    """
-    event_format = await EventsAdapter().get_event_format(token, event["id"])
-    own_copy = bool(event_format)
-    if not own_copy:
-        event_format = await EventsAdapter().get_competition_format(token, event)
-    origin = await get_format_origin(token, event_format) if own_copy else {}
-    add_qualification_texts(event_format)  # after the origin, which compares
-    return event_format, own_copy, origin
