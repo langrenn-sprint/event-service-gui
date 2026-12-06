@@ -4,48 +4,78 @@
   /* Grey on both pages; the page header styles follow the organiser's colours.
      Dark text: white on light grey is too hard to read. */
   .format-subheading { color: #333; background-color: lightgray; font-weight: bold; }
+  .format-fields { width: 100%; }
+  .format-fields td { padding: 3px 0; vertical-align: middle; }
+  .format-fields td:first-child { width: 200px; }
+  /* An empty row between groups (pauses, limits, rounds), so each field
+     row keeps its text centred between its lines. */
+  .format-fields tr.group-gap td { height: 14px; padding: 0; width: auto; }
+  /* Times and numbers are short: no need for the full width. */
+  .format-fields .short { max-width: 150px; }
+  .format-fields .medium { max-width: 300px; }
 </style>
                 <input type=hidden name=datatype value="{{ c_format.datatype }}">
                 <input type=hidden name=id value="{{ c_format.id }}">
                 <input type=hidden name=start_procedure value="{{ c_format.start_procedure }}">
                 <input type=hidden name=starting_order value="{{ c_format.starting_order }}">
-                <label style="font-weight:normal; display:block">Beskrivelse
-                  <textarea class="form-control" name=description rows=3 placeholder="Hva oppsettet passer til, og annet som er nyttig å vite">{{ c_format.description or "" }}</textarea>
-                </label>
-                <table>
+                {% if not show_name %}<input type=hidden name=name value="{{ c_format.name }}">{% endif %}
+                {# One field per row, in the order the organiser thinks about them:
+                   name, description, the fixed start settings, pauses, limits, rounds. #}
+                <table class="format-fields">
+                  {% if show_name %}
                   <tr>
-                    <td width=300>
-                      {% if show_name %}
-                      Navn:
-                      <input type=text class="form-control" name=name value="{{ c_format.name }}" required>
-                      {% else %}
-                      <input type=hidden name=name value="{{ c_format.name }}">
-                      {% endif %}
-                      Startprosedyre: <b>{{ c_format.start_procedure }}</b><br><br>
-                      Startrekkefølge: <b>{{ c_format.starting_order }}</b><br><br>
-                      Deltakertak pr klasse:
-                      <input type=number class="form-control" name=max_no_of_contestants_in_raceclass value="{{ c_format.max_no_of_contestants_in_raceclass }}" min=0 max=9999>
-                      Deltakertak pr heat:  
-                      <input type=number class="form-control" name=max_no_of_contestants_in_race value="{{ c_format.max_no_of_contestants_in_race }}" min=0 max=9999>
-                    </td>
-                    <td>
-                    </td>
-                    <td>
-                      Pause mellom grupper:
-                      <input type=text class="form-control" name=time_between_groups value="{{ c_format.time_between_groups }}" required>
-                      {% if c_format.datatype == "interval_start" %}
-                        Startintervall:
-                        <input type=text class="form-control" name=intervals value="{{ c_format.intervals }}" required>
-                      {% elif c_format.datatype == "individual_sprint" %}
-                        Pause mellom runde:
-                        <input type=text class="form-control" name=time_between_rounds value="{{ c_format.time_between_rounds }}" required>
-                      Pause mellom heat:
-                      <input type=text class="form-control" name=time_between_heats value="{{ c_format.time_between_heats }}" required>
-                      Rangerte klasser - runder: 
-                      <input type=text class="form-control" name=rounds_ranked_classes value="{{ c_format.rounds_ranked_classes }}" required>
-                      {% endif %}
-                    </td>
+                    <td>Navn</td>
+                    <td><input type=text class="form-control" name=name value="{{ c_format.name }}" required></td>
                   </tr>
+                  {% endif %}
+                  <tr>
+                    <td>Beskrivelse</td>
+                    <td><textarea class="form-control" name=description rows=3 placeholder="Hva oppsettet passer til, og annet som er nyttig å vite">{{ c_format.description or "" }}</textarea></td>
+                  </tr>
+                  <tr>
+                    <td>Startprosedyre</td>
+                    <td><b>{{ c_format.start_procedure }}</b></td>
+                  </tr>
+                  <tr>
+                    <td>Startrekkefølge</td>
+                    <td><b>{{ c_format.starting_order }}</b></td>
+                  </tr>
+                  <tr class=group-gap><td colspan=2 class=no-hover></td></tr>
+                  <tr>
+                    <td>Pause mellom grupper</td>
+                    <td><input type=text class="form-control short" name=time_between_groups value="{{ c_format.time_between_groups }}" required></td>
+                  </tr>
+                  {% if c_format.datatype == "interval_start" %}
+                  <tr>
+                    <td>Startintervall</td>
+                    <td><input type=text class="form-control short" name=intervals value="{{ c_format.intervals }}" required></td>
+                  </tr>
+                  {% elif c_format.datatype == "individual_sprint" %}
+                  <tr>
+                    <td>Pause mellom runder</td>
+                    <td><input type=text class="form-control short" name=time_between_rounds value="{{ c_format.time_between_rounds }}" required></td>
+                  </tr>
+                  <tr>
+                    <td>Pause mellom heat</td>
+                    <td><input type=text class="form-control short" name=time_between_heats value="{{ c_format.time_between_heats }}" required></td>
+                  </tr>
+                  {% endif %}
+                  <tr class=group-gap><td colspan=2 class=no-hover></td></tr>
+                  <tr>
+                    <td>Deltakertak pr klasse</td>
+                    <td><input type=number class="form-control short" name=max_no_of_contestants_in_raceclass value="{{ c_format.max_no_of_contestants_in_raceclass }}" min=0 max=9999></td>
+                  </tr>
+                  <tr>
+                    <td>Deltakertak pr heat</td>
+                    <td><input type=number class="form-control short" name=max_no_of_contestants_in_race value="{{ c_format.max_no_of_contestants_in_race }}" min=0 max=9999></td>
+                  </tr>
+                  {% if c_format.datatype == "individual_sprint" %}
+                  <tr class=group-gap><td colspan=2 class=no-hover></td></tr>
+                  <tr>
+                    <td>Rangerte klasser &ndash; runder</td>
+                    <td><input type=text class="form-control medium" name=rounds_ranked_classes value="{{ c_format.rounds_ranked_classes }}" required></td>
+                  </tr>
+                  {% endif %}
                 </table>
               {% if c_format.datatype == "individual_sprint" %}
               <hr>
