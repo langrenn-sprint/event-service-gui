@@ -252,18 +252,33 @@ def _iso(value: dt.datetime | None) -> str | None:
     return (value.astimezone(tz) if tz else value).isoformat(timespec="seconds")
 
 
+def _parse_time_with_zone(value: object) -> dt.datetime | None:
+    """Parse an ISO 8601 timestamp, None if missing, invalid or without zone.
+
+    Stricter than parse_time, as the deploy scripts reject a control file
+    with a time without zone (and then take backups).
+    """
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
 def _pause_from_control(control: dict | None) -> dict | None:
     """The pause as in the control file, or None if missing or invalid.
 
     Invalid (as for the deploy scripts, which then take backups): "paused"
-    is not true/false, or "at" or "until" is not a valid time. "at" is also
-    needed to tell if the file is newer than the status file.
+    is not true/false, or "at" or "until" is not a valid time with time zone.
+    "at" is also needed to tell if the file is newer than the status file.
     """
     if control is None or not isinstance(control.get("paused", False), bool):
         return None
-    at = parse_time(control.get("at"))
+    at = _parse_time_with_zone(control.get("at"))
     raw_until = control.get("until")
-    until = parse_time(raw_until)
+    until = _parse_time_with_zone(raw_until)
     if at is None or (raw_until is not None and until is None):
         return None
     return {

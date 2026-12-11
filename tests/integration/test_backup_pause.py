@@ -267,14 +267,28 @@ def test_older_control_file_is_not_used(status_file, control_file: Path) -> None
 @pytest.mark.integration
 @pytest.mark.parametrize(
     "fields",
-    [{"paused": "yes"}, {"at": "not a time"}, {"at": None}, {"until": "tomorrow"}],
+    [
+        {"paused": "yes"},
+        {"at": "not a time"},
+        {"at": None},
+        {"until": "tomorrow"},
+        # deploy rejects times without zone, and takes backups
+        {"at": "2026-11-05T12:00:30"},
+        {"until": "2026-11-06T12:00:30"},
+    ],
 )
 def test_invalid_control_file_is_not_used(
     status_file, control_file: Path, fields: dict
 ) -> None:
-    status_file(status_doc())
+    # The status file says what deploy does: not paused, file invalid.
+    error = "control/backup.json is invalid, backups continue: no time zone"
+    status_file(
+        status_with_pause(active=False, by=None, at=None, until=None, error=error)
+    )
     write_control(control_file, **fields)
-    assert SystemStatusService().get_system_info(now=NOW)["pause"]["active"] is False
+    pause = SystemStatusService().get_system_info(now=NOW)["pause"]
+    assert pause["active"] is False
+    assert pause["error"] == error  # not hidden by the invalid control file
 
 
 # --- Endpoint -------------------------------------------------------------------
