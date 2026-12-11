@@ -14,6 +14,7 @@ from aiohttp_session import get_session, setup
 from aiohttp_session.cookie_storage import EncryptedCookieStorage
 from dotenv import load_dotenv
 
+from .adapters import UserAdapter
 from .middleware import token_renewal_middleware
 from .services import SystemStatusService
 from .views import (
@@ -123,7 +124,19 @@ def get_session_storage() -> EncryptedCookieStorage:
 
 
 async def instance_context_processor(request: web.Request) -> dict:
-    """Add banners and admin flag to the context of all templates."""
+    """Add banners and admin flag to the context of all templates.
+
+    The backup banner is only for logged-in users: it concerns those who
+    run the event, not visitors following the results.
+    """
+    logged_in = False
+    is_admin = False
+    try:
+        session = await get_session(request)
+        logged_in = UserAdapter().isloggedin(session)
+        is_admin = session.get("role") == ADMIN_ROLE
+    except Exception:
+        logging.exception("Error reading login from session")
     instance_banner = None
     backup_banner = None
     service = SystemStatusService()
@@ -131,16 +144,11 @@ async def instance_context_processor(request: web.Request) -> dict:
         instance_banner = service.get_banner()
     except Exception:
         logging.exception("Error creating instance banner")
-    try:
-        backup_banner = service.get_backup_banner()
-    except Exception:
-        logging.exception("Error creating backup banner")
-    is_admin = False
-    try:
-        session = await get_session(request)
-        is_admin = session.get("role") == ADMIN_ROLE
-    except Exception:
-        logging.exception("Error reading role from session")
+    if logged_in:
+        try:
+            backup_banner = service.get_backup_banner()
+        except Exception:
+            logging.exception("Error creating backup banner")
     return {
         "instance_banner": instance_banner,
         "backup_banner": backup_banner,
