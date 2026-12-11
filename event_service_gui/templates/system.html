@@ -50,8 +50,19 @@
   #system table tr:last-child > :first-child { border-bottom-left-radius: 4px; }
   #system table tr:last-child > :last-child { border-bottom-right-radius: 4px; }
   .info-tip:hover::after, .info-tip:focus::after, .info-tip.open::after { display: block; }
+  /* Bootstrap classes like .label set display, which would show [hidden] elements. */
+  #system [hidden] { display: none !important; }
+  /* Pause backup: the button opens the choice of duration and confirmation. */
+  #backup-resume-form, #backup-pause-form, #backup-control-unavailable { margin-bottom: 20px; }
+  #backup-pause-form > summary { display: inline-block; list-style: none; }
+  #backup-pause-form > summary::-webkit-details-marker { display: none; }
+  #backup-pause-form[open] > summary { margin-bottom: 10px; }
+  #backup-pause-form fieldset { margin-bottom: 10px; }
+  #backup-pause-form legend { font-size: 1.1em; font-weight: bold; border: 0; margin-bottom: 6px; }
+  #backup-pause-form .radio { margin: 6px 0; }
+  .pause-forever-warning { display: block; margin-left: 20px; color: #a94442; }
 </style>
-<div id="system" data-has-status="{{ 'true' if system.has_status else 'false' }}" data-status-url="/system/status">
+<div id="system" data-has-status="{{ 'true' if system.has_status else 'false' }}" data-pause-active="{{ 'true' if system.pause.active else 'false' }}" data-status-url="/system/status">
   <section class="row" aria-label="Oppdatering">
     <div class="col-sm-12">
       <div class="live-bar">
@@ -165,15 +176,26 @@
     </div>
   </section>
 
-  {% if system.has_status %}
-    <section class="row" aria-label="Backup">
-      <div class="col-sm-12">
-        <h2>Backup</h2>
-        <hr>
+  <section class="row" aria-label="Backup" id="backup">
+    <div class="col-sm-12">
+      <h2>Backup</h2>
+      <hr>
+      {% if system.has_status %}
         <table class="table table-striped">
           <tr>
-            <th>Siste vellykkede backup {{ info("Det tas automatisk backup av databasen hvert 5. minutt. Rødt betyr at siste vellykkede backup er eldre enn 15 minutter.") }}</th>
-            <td data-field="backup.last_success.text" data-class="backup.last_success.stale:danger" {% if system.backup.last_success.stale %}class="danger"{% endif %}>{{ system.backup.last_success.text }}</td>
+            <th>Pauset {{ info("Backup kan pauses herfra, f.eks. under vedlikehold. Pausen gjelder fra neste backup (hvert 5. minutt), og et banner vises på alle sider så lenge den varer. En pause med sluttid slutter av seg selv.") }}</th>
+            <td data-class="pause.active:warning" {% if system.pause.active %}class="warning"{% endif %}>
+              <span data-field="pause.text">{{ system.pause.text }}</span>
+              <br data-show="pause.error" {% if not system.pause.error %}hidden{% endif %}>
+              <span class="text-danger" data-field="pause.error">{{ system.pause.error }}</span>
+            </td>
+          </tr>
+          <tr>
+            <th>Siste vellykkede backup {{ info("Det tas automatisk backup av databasen hvert 5. minutt. Rødt betyr at siste vellykkede backup er eldre enn 15 minutter. Mens backup er pauset, er det ventet at den blir gammel.") }}</th>
+            <td data-class="backup.last_success.stale:danger" {% if system.backup.last_success.stale %}class="danger"{% endif %}>
+              <span data-field="backup.last_success.text">{{ system.backup.last_success.text }}</span>
+              <span class="label label-warning" data-show="pause.active" {% if not system.pause.active %}hidden{% endif %}>Pauset</span>
+            </td>
           </tr>
           <tr><th>Fil {{ info("Navnet på backupfila. Det er denne fila som brukes ved restore.") }}</th><td data-field="backup.last_success.file">{{ system.backup.last_success.file }}</td></tr>
           <tr><th>Størrelse</th><td data-field="backup.last_success.size">{{ system.backup.last_success.size }}</td></tr>
@@ -193,8 +215,50 @@
             </td>
           </tr>
         </table>
-      </div>
-    </section>
+      {% elif system.pause.active %}
+        <p class="alert alert-warning">{{ system.pause.text }}.</p>
+      {% endif %}
+
+      {% if not system.backup_control.available %}
+        <p class="text-muted" id="backup-control-unavailable">
+          Backup kan ikke pauses herfra: {{ system.backup_control.reason }}
+        </p>
+      {% elif system.pause.active %}
+        <form method="post" action="/system/backup" id="backup-resume-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="action" value="resume">
+          <button type="submit" class="btn btn-success">
+            <span class="glyphicon glyphicon-play" aria-hidden="true"></span> Slå på igjen
+          </button>
+        </form>
+      {% else %}
+        <details id="backup-pause-form">
+          <summary class="btn btn-warning">
+            <span class="glyphicon glyphicon-pause" aria-hidden="true"></span> Pause backup
+          </summary>
+          <form method="post" action="/system/backup" class="well">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="pause">
+            <fieldset>
+              <legend>Hvor lenge skal backup pauses?</legend>
+              <div class="radio"><label><input type="radio" name="hours" value="1"> 1 time</label></div>
+              <div class="radio"><label><input type="radio" name="hours" value="24" checked> 24 timer</label></div>
+              <div class="radio">
+                <label>
+                  <input type="radio" name="hours" value="none"> Til den slås på igjen
+                  <span class="pause-forever-warning"><span class="glyphicon glyphicon-warning-sign" aria-hidden="true"></span> Det tas ingen backup før noen trykker «Slå på igjen». Glemmer man det, kan data gå tapt.</span>
+                </label>
+              </div>
+            </fieldset>
+            <p>Pausen gjelder fra neste backup (hvert 5. minutt). Så lenge den varer, vises et banner på alle sider.</p>
+            <button type="submit" class="btn btn-danger">Bekreft: pause backup</button>
+          </form>
+        </details>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if system.has_status %}
 
     <section class="row" aria-label="Restore">
       <div class="col-sm-12">

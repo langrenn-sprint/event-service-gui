@@ -56,6 +56,7 @@
   }
   const statusUrl = root.dataset.statusUrl;
   const initialHasStatus = root.dataset.hasStatus === "true";
+  const initialPauseActive = root.dataset.pauseActive === "true";
   const errorLabel = document.getElementById("live-error");
   const loginLink = document.getElementById("live-login");
   const refreshButton = document.getElementById("live-refresh");
@@ -354,8 +355,10 @@
   }
 
   function render(system) {
-    // The page layout differs with and without status file: reload once.
-    if (Boolean(system.has_status) !== initialHasStatus) {
+    // The page layout differs with and without status file, and the
+    // backup banner and buttons with and without pause: reload once.
+    const pauseActive = Boolean(system.pause && system.pause.active);
+    if (Boolean(system.has_status) !== initialHasStatus || pauseActive !== initialPauseActive) {
       window.location.reload();
       return;
     }
