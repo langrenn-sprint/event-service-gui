@@ -31,7 +31,7 @@ from .seeding import Seeding
 from .settings import Settings
 from .start import Start
 from .start_edit import StartEdit
-from .system import System, SystemStatus
+from .system import System, SystemBackup, SystemStatus
 from .tasks import Tasks
 from .td_report import TdReport
 from .timing import Timing
@@ -74,6 +74,7 @@ __all__ = [
     "Start",
     "StartEdit",
     "System",
+    "SystemBackup",
     "SystemStatus",
     "Tasks",
     "TdReport",

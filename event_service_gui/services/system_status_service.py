@@ -9,7 +9,11 @@ import logging
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from event_service_gui.adapters import ServiceHealthAdapter, SystemStatusAdapter
+from event_service_gui.adapters import (
+    BackupControlAdapter,
+    ServiceHealthAdapter,
+    SystemStatusAdapter,
+)
 
 PRODUCTION_ROLE = "production"
 SUPPORTED_SCHEMA_VERSION = 1
@@ -52,6 +56,9 @@ HEALTH_LABELS = {"ok": "OK", "failed": "Feil", "timeout": "Tidsavbrudd"}
 BACKUP_RESULT_LABELS = {"ok": "OK", "failed": "FEILET"}
 UPLOAD_STATUS_LABELS = {"ok": "OK", "failed": "Feilet", "disabled": "Av"}
 NO_REVISION_TITLE = "Imaget mangler OCI-label org.opencontainers.image.revision"
+# Durations to choose from when pausing backups (hours, None = until resumed)
+PAUSE_HOURS: dict[str, int | None] = {"1": 1, "24": 24, "none": None}
+PAUSE_UNTIL_RESUMED = "den slås på igjen"
 GITHUB_SOURCE = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+$")
 GIT_REVISION = re.compile(r"^[0-9a-f]{7,40}$")
 
@@ -233,6 +240,61 @@ def _dict(value: object) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _str(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _iso(value: dt.datetime | None) -> str | None:
+    """ISO 8601 with time zone in local time, e.g. 2026-12-11T15:30:00+01:00."""
+    if value is None:
+        return None
+    tz = _display_tz()
+    return (value.astimezone(tz) if tz else value).isoformat(timespec="seconds")
+
+
+def _parse_time_with_zone(value: object) -> dt.datetime | None:
+    """Parse an ISO 8601 timestamp, None if missing, invalid or without zone.
+
+    Stricter than parse_time, as the deploy scripts reject a control file
+    with a time without zone (and then take backups).
+    """
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def _pause_from_control(control: dict | None) -> dict | None:
+    """The pause as in the control file, or None if missing or invalid.
+
+    Invalid (as for the deploy scripts, which then take backups): "paused"
+    is not true/false, or "at" or "until" is not a valid time with time zone.
+    "at" is also needed to tell if the file is newer than the status file.
+    """
+    if control is None or not isinstance(control.get("paused", False), bool):
+        return None
+    at = _parse_time_with_zone(control.get("at"))
+    raw_until = control.get("until")
+    until = _parse_time_with_zone(raw_until)
+    if at is None or (raw_until is not None and until is None):
+        return None
+    return {
+        "active": control.get("paused") is True,
+        "by": _str(control.get("by")),
+        "at": at,
+        "until": until,
+        "error": "",
+    }
+
+
+def format_pause_until(until: dt.datetime | None, fmt: str = "%d.%m.%Y %H:%M") -> str:
+    """Format when a pause ends, e.g. "12.12.2026 15:30" or "den slås på igjen"."""
+    return format_time(until, fmt) if until else PAUSE_UNTIL_RESUMED
+
+
 class SystemStatusService:
     """Class representing service layer for instance and system status."""
 
@@ -240,10 +302,81 @@ class SystemStatusService:
         self,
         adapter: SystemStatusAdapter | None = None,
         health_adapter: ServiceHealthAdapter | None = None,
+        control_adapter: BackupControlAdapter | None = None,
     ) -> None:
         """Initialize the service, optionally with custom adapters."""
         self.adapter = adapter or SystemStatusAdapter()
         self.health_adapter = health_adapter or ServiceHealthAdapter()
+        self.control_adapter = control_adapter or BackupControlAdapter()
+
+    def _pause(self, status: dict | None, now: dt.datetime) -> dict:
+        """Whether backups are paused, from backup.pause in the status file.
+
+        The status file is written every 30 seconds. A control file written
+        after it (e.g. just now from the system page, also in the same
+        second) is newer, and is used instead. A pause that has expired counts as off, even if the status
+        file is not updated yet.
+        """
+        status = _dict(status)
+        raw = _dict(_dict(status.get("backup")).get("pause"))
+        pause = {
+            "active": raw.get("active") is True,
+            "by": _str(raw.get("by")),
+            "at": parse_time(raw.get("at")),
+            "until": parse_time(raw.get("until")),
+            "error": _str(raw.get("error")),
+        }
+        control = _pause_from_control(self.control_adapter.read())
+        generated_at = parse_time(status.get("generated_at"))
+        # Both have whole seconds: in the same second the order is unknown,
+        # and the control file is what the status file is made from.
+        if control and (generated_at is None or control["at"] >= generated_at):
+            pause = control
+        if pause["active"] and pause["until"] and pause["until"] <= now:
+            pause["active"] = False
+        return pause
+
+    def get_backup_banner(self, now: dt.datetime | None = None) -> dict | None:
+        """Get the banner to show on all pages while backups are paused."""
+        pause = self._pause(self.adapter.get_status(), now or dt.datetime.now(dt.UTC))
+        if not pause["active"]:
+            return None
+        text = (
+            f"BACKUP ER PAUSET til {format_pause_until(pause['until'], '%d.%m %H:%M')}"
+        )
+        if pause["by"]:
+            text += f" (av {pause['by']})"
+        return {"text": text}
+
+    def pause_backup(
+        self, by: str, hours: int | None, now: dt.datetime | None = None
+    ) -> str:
+        """Pause backups for `hours` hours (None: until resumed).
+
+        Returns:
+            Message to show the user, e.g. "Backup pauset til 12.12 15:30.".
+
+        Raises:
+            RuntimeError, OSError: The control file could not be written.
+        """
+        now = now or dt.datetime.now(dt.UTC)
+        until = now + dt.timedelta(hours=hours) if hours else None
+        self.control_adapter.write(
+            {"paused": True, "by": by, "at": _iso(now), "until": _iso(until)}
+        )
+        return f"Backup pauset til {format_pause_until(until, '%d.%m %H:%M')}."
+
+    def resume_backup(self, by: str, now: dt.datetime | None = None) -> str:
+        """Turn backups on again. Returns the message to show the user.
+
+        Raises:
+            RuntimeError, OSError: The control file could not be written.
+        """
+        now = now or dt.datetime.now(dt.UTC)
+        self.control_adapter.write(
+            {"paused": False, "by": by, "at": _iso(now), "until": None}
+        )
+        return "Backup slått på igjen. Neste backup tas innen 5 minutter."
 
     def get_banner(self) -> dict | None:
         """Get the banner to show on all pages, or None in production.
@@ -296,6 +429,10 @@ class SystemStatusService:
             "services": None,
         }
         status = self.adapter.get_status()
+        pause = self._pause(status, now)
+        info["pause"] = self._pause_info(pause, info["warnings"])
+        reason = self.control_adapter.unavailable_reason()
+        info["backup_control"] = {"available": not reason, "reason": reason}
         if status is None:
             info["services"] = self._merge_health(None, health, info["warnings"])
             return info
@@ -342,7 +479,9 @@ class SystemStatusService:
                 }
             )
 
-        info["backup"] = self._backup_info(_dict(status.get("backup")), now, warnings)
+        info["backup"] = self._backup_info(
+            _dict(status.get("backup")), now, warnings, paused=pause["active"]
+        )
         info["restore"] = self._restore_info(status.get("restore"))
         info["mongodb"] = self._mongodb_info(_dict(status.get("mongodb")), warnings)
         info["disk"] = self._disk_info(_dict(status.get("disk")), warnings)
@@ -356,7 +495,38 @@ class SystemStatusService:
         return info
 
     @staticmethod
-    def _backup_info(backup: dict, now: dt.datetime, warnings: list[dict]) -> dict:
+    def _pause_info(pause: dict, warnings: list[dict]) -> dict:
+        """The backup pause as shown on the system page."""
+        until = format_pause_until(pause["until"])
+        text = f"Pauset av {pause['by'] or 'ukjent'} til {until}"
+        if pause["active"]:
+            warnings.append(
+                {
+                    "level": LEVEL_WARNING,
+                    "text": f"Backup er {text[0].lower()}{text[1:]}.",
+                }
+            )
+        if pause["error"]:
+            warnings.append(
+                {
+                    "level": LEVEL_WARNING,
+                    "text": f"Kontrollfila for backup-pause er ugyldig: {pause['error']}",
+                }
+            )
+        return {
+            "active": pause["active"],
+            "by": pause["by"],
+            "at": format_time(pause["at"]),
+            "until": format_time(pause["until"]) if pause["until"] else "",
+            "text": text if pause["active"] else "Nei, backup går som normalt",
+            "error": pause["error"],
+        }
+
+    @staticmethod
+    def _backup_info(
+        backup: dict, now: dt.datetime, warnings: list[dict], *, paused: bool = False
+    ) -> dict:
+        """Backup status. While paused, an old backup is expected, not an error."""
         last_success = _dict(backup.get("last_success"))
         success_time = parse_time(last_success.get("time"))
         success_age = now - success_time if success_time else None
@@ -368,7 +538,7 @@ class SystemStatusService:
             warnings.append(
                 {"level": LEVEL_ERROR, "text": "Ingen vellykket backup er registrert."}
             )
-        elif success_age > MAX_AGE:
+        elif success_age > MAX_AGE and not paused:
             warnings.append(
                 {
                     "level": LEVEL_ERROR,
@@ -402,7 +572,7 @@ class SystemStatusService:
             "last_success": {
                 "time": format_time(success_time),
                 "age": format_age(success_age),
-                "stale": success_age is None or success_age > MAX_AGE,
+                "stale": success_age is None or (success_age > MAX_AGE and not paused),
                 "text": _time_with_age(success_time, success_age, "Ingen"),
                 "file": last_success.get("file") or "",
                 "size": format_bytes(last_success.get("size_bytes")),
