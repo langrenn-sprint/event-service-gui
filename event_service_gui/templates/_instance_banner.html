@@ -1,6 +1,19 @@
-{% if instance_banner %}
-<div id="instance-banner" role="alert"
-     style="background-color: {% if instance_banner.role == 'test' %}#e67e00{% else %}#c0392b{% endif %}; color: #fff; font-weight: bold; font-size: 1.3em; text-align: center; padding: 10px; position: sticky; top: 0; z-index: 1000;">
-    {{ instance_banner.text }}
+{# Banners on all pages: instance that is not production, and backups paused. #}
+{% if instance_banner or backup_banner %}
+<div id="banners" style="position: sticky; top: 0; z-index: 1000;">
+    {% if instance_banner %}
+    <div id="instance-banner" role="alert"
+         style="background-color: {% if instance_banner.role == 'test' %}#e67e00{% else %}#c0392b{% endif %}; color: #fff; font-weight: bold; font-size: 1.3em; text-align: center; padding: 10px;">
+        {{ instance_banner.text }}
+    </div>
+    {% endif %}
+    {% if backup_banner %}
+    <div id="backup-banner" role="alert"
+         style="background-color: #fcf8e3; color: #6b4e00; border-bottom: 2px solid #c59400; font-weight: bold; font-size: 1.1em; text-align: center; padding: 8px;">
+        <span class="glyphicon glyphicon-pause" aria-hidden="true"></span>
+        {{ backup_banner.text }}
+        {% if is_admin %} &ndash; <a href="/system#backup" style="color: inherit; text-decoration: underline;">Slå på igjen på systemsiden</a>{% endif %}
+    </div>
+    {% endif %}
 </div>
 {% endif %}

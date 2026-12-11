@@ -49,6 +49,7 @@ from .views import (
     Start,
     StartEdit,
     System,
+    SystemBackup,
     SystemStatus,
     Tasks,
     TdReport,
@@ -122,19 +123,29 @@ def get_session_storage() -> EncryptedCookieStorage:
 
 
 async def instance_context_processor(request: web.Request) -> dict:
-    """Add instance banner and admin flag to the context of all templates."""
+    """Add banners and admin flag to the context of all templates."""
     instance_banner = None
+    backup_banner = None
+    service = SystemStatusService()
     try:
-        instance_banner = SystemStatusService().get_banner()
+        instance_banner = service.get_banner()
     except Exception:
         logging.exception("Error creating instance banner")
+    try:
+        backup_banner = service.get_backup_banner()
+    except Exception:
+        logging.exception("Error creating backup banner")
     is_admin = False
     try:
         session = await get_session(request)
         is_admin = session.get("role") == ADMIN_ROLE
     except Exception:
         logging.exception("Error reading role from session")
-    return {"instance_banner": instance_banner, "is_admin": is_admin}
+    return {
+        "instance_banner": instance_banner,
+        "backup_banner": backup_banner,
+        "is_admin": is_admin,
+    }
 
 
 async def create_app() -> web.Application:
@@ -201,6 +212,7 @@ async def create_app() -> web.Application:
             web.view("/start", Start),
             web.view("/start_edit", StartEdit),
             web.view("/system", System),
+            web.view("/system/backup", SystemBackup),
             web.view("/system/status", SystemStatus),
             web.view("/tasks", Tasks),
             web.view("/td_report", TdReport),

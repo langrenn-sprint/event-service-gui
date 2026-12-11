@@ -69,6 +69,7 @@ Optional instance information, normally set by the [deploy](https://github.com/l
 | `INSTANCE_NAME` | Name of the instance, e.g. `UpCloud prod` |
 | `INSTANCE_ROLE` | `production`, `standby` or `test`. A banner is shown on all pages unless the role is `production` (not set = `unknown`, which also shows the banner) |
 | `SYSTEM_STATUS_FILE` | Path to `system.json` with backup, restore, database, service, disk and memory status (typically `/app/status/system.json`). Shown on the admin-only page `/system`. If missing or invalid, the page says there is no status information |
+| `BACKUP_CONTROL_FILE` | Path to `backup.json` in a **writable** folder (typically `/app/control/backup.json`). Admin can pause and resume backups on `/system`, which writes this file (atomically) for the deploy scripts, see langrenn-sprint/deploy#23. While backups are paused, a banner is shown on all pages. If not set, or the folder is not writable, the page hides the buttons and says why |
 
 The system page updates itself every 15 seconds from `GET /system/status` (JSON, admin only, `401` otherwise), without reloading. On each update the GUI server also pings the backend services (`/ping`, and `/ready` where it exists) with a 2 second timeout. Only services with `*_HOST_SERVER` set are checked: `COMPETITION_FORMAT`, `EVENTS`, `PHOTOS`, `RACE` and `USERS`.
 
