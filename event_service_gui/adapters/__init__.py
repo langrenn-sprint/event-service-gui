@@ -1,5 +1,6 @@
 """Package for all adapters."""
 
+from .backup_control_adapter import BackupControlAdapter
 from .competition_format_adapter import CompetitionFormatAdapter
 from .config_adapter import ConfigAdapter
 from .contestants_adapter import ContestantsAdapter
@@ -18,6 +19,7 @@ from .time_events_adapter import TimeEventsAdapter
 from .user_adapter import UserAdapter
 
 __all__ = [
+    "BackupControlAdapter",
     "CompetitionFormatAdapter",
     "ConfigAdapter",
     "ContestantsAdapter",

@@ -1,9 +1,11 @@
 """Utilities module for gui services."""
 
 import datetime as dt
+import hmac
 import json
 import logging
 import re
+import secrets
 from typing import Any, NoReturn
 from urllib.parse import urlencode, urlsplit
 
@@ -217,6 +219,50 @@ async def check_admin(
     return user
 
 
+CSRF_SESSION_KEY = "csrf_token"
+CSRF_FIELD = "csrf_token"
+
+
+async def get_csrf_token(request: web.Request) -> str:
+    """Return the CSRF token of the session, made on first use.
+
+    Put it in forms that change something (field CSRF_FIELD), and check it
+    with check_csrf_token. The session cookie is also SameSite=Lax (#205),
+    so other sites cannot post with it in current browsers; the token also
+    protects against other sites on the same domain and older browsers.
+    The token is in the encrypted session cookie, so it cannot be read or
+    made by others.
+    """
+    session = await get_session(request)
+    token = session.get(CSRF_SESSION_KEY)
+    if not isinstance(token, str) or not token:
+        token = secrets.token_urlsafe(32)
+        session[CSRF_SESSION_KEY] = token
+    return token
+
+
+async def check_csrf_token(request: web.Request, form: Any) -> None:
+    """Check the CSRF token of a posted form against the session.
+
+    Raises:
+        HTTPForbidden: The token is missing or wrong.
+    """
+    session = await get_session(request)
+    expected = session.get(CSRF_SESSION_KEY)
+    token = form.get(CSRF_FIELD)
+    if (
+        not isinstance(expected, str)
+        or not expected
+        or not isinstance(token, str)
+        or not hmac.compare_digest(token.encode(), expected.encode())
+    ):
+        logging.warning(f"Missing or wrong CSRF token for {request.path}")
+        raise web.HTTPForbidden(
+            text="Skjemaet mangler gyldig sikkerhetsnøkkel (CSRF-token). "
+            "Last siden på nytt og prøv igjen."
+        )
+
+
 async def check_admin_api(self) -> dict:
     """Check admin login for JSON endpoints.
 
@@ -301,7 +347,9 @@ async def get_format_templates(user: dict) -> list:
     if user.get("role") == ADMIN_ROLE:
         names = {t["name"] for t in templates}
         missing = [
-            f for f in adapter.get_standard_competition_formats() if f["name"] not in names
+            f
+            for f in adapter.get_standard_competition_formats()
+            if f["name"] not in names
         ]
         for standard_format in missing:
             try:
@@ -1465,4 +1513,8 @@ def format_file(c_format: dict) -> tuple[str, str, str]:
     }
     for race_config in content.get("race_config_ranked", []):
         race_config.pop("next_race_desc", None)  # shown on the page, not stored
-    return folder, f"{stem}.json", json.dumps(content, indent=2, ensure_ascii=False) + "\n"
+    return (
+        folder,
+        f"{stem}.json",
+        json.dumps(content, indent=2, ensure_ascii=False) + "\n",
+    )
