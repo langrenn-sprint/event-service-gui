@@ -510,3 +510,23 @@ async def test_pause_shown_without_status_file(
     text = await (await client.get("/system")).text()
     assert 'id="backup-resume-form"' in text
     assert 'id="backup-banner"' in text
+
+
+@pytest.mark.integration
+async def test_banner_only_for_logged_in_users(
+    client: _TestClient, instance, status_file
+) -> None:
+    instance("Laptop reserve", "standby")
+    status_file(status_with_pause(until=None))
+
+    # Visitors (e.g. following the results) do not see the backup banner,
+    # but do see the instance banner.
+    text = await (await client.get("/login")).text()
+    assert 'id="backup-banner"' not in text
+    assert 'id="instance-banner"' in text
+
+    # Logged in, not admin: the banner, without the link to the System page
+    await login(client, "event-admin")
+    text = await (await client.get("/login")).text()
+    assert "BACKUP ER PAUSET til den slås på igjen (av admin)" in text
+    assert 'href="/system#backup"' not in text
