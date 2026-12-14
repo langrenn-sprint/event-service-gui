@@ -18,8 +18,10 @@ from event_service_gui.adapters.user_adapter import (
     NO_ACCESS_CREATE,
     NO_ACCESS_DELETE,
     NO_ACCESS_READ,
+    NO_ACCESS_UPDATE,
+    USER_NOT_FOUND,
 )
-from event_service_gui.views.users import NO_ACCESS
+from event_service_gui.views.users import CANNOT_CHANGE_OWN_ROLE, NO_ACCESS
 
 from .test_system_status import USER_SERVICE_URL, login
 
@@ -122,6 +124,7 @@ async def test_users_page_rejected_for_other_roles(
             "newpassword": "p" * 10,
         },
         {"delete": "1", "id": "u1"},
+        {"change_role": "1", "id": "u1", "username": "kari", "role": "admin"},
     ],
 )
 async def test_users_post_rejected_for_other_roles(
@@ -162,6 +165,99 @@ async def test_users_form_offers_the_roles_in_user_service(
         assert f'<option value="{role}">' in text
     for role in ("user-admin", "race-office", "race-result"):
         assert f'value="{role}"' not in text
+
+
+# --- Change role (#248) --------------------------------------------------------
+
+
+@pytest.mark.integration
+async def test_users_page_offers_role_change_for_other_users(
+    client: _TestClient,
+) -> None:
+    """Other users get a role dropdown with their role selected; not oneself."""
+    await login(client, "admin")
+    async with mock_user_service() as mocked:
+        mocked.get(
+            USERS_URL,
+            payload=[
+                {"id": "u1", "username": "kari", "role": "result-admin"},
+                {"id": "u2", "username": "tester", "role": "admin"},
+            ],
+        )
+        resp = await client.get("/users", allow_redirects=False)
+        assert resp.status == 200
+        text = await resp.text()
+    assert text.count("name=change_role") == 1
+    assert 'aria-label="Rolle for kari"' in text
+    assert 'aria-label="Rolle for tester"' not in text
+    assert '<option value="result-admin" selected>' in text
+    assert '<option value="admin" selected>' not in text
+
+
+def change_role_form(username: str = "kari", role: str = "event-admin") -> dict:
+    return {"change_role": "1", "id": "u1", "username": username, "role": role}
+
+
+@pytest.mark.integration
+async def test_change_role(client: _TestClient) -> None:
+    await login(client, "admin")
+    async with mock_user_service() as mocked:
+        mocked.put(f"{USERS_URL}/u1", status=204)
+        resp = await client.post(
+            "/users", data=change_role_form(), allow_redirects=False
+        )
+        assert resp.status == 303
+        assert location(resp) == (
+            "/users",
+            {"informasjon": "Brukeren kari har nå rollen event-admin."},
+        )
+        (call,) = mocked.requests[("PUT", URL(f"{USERS_URL}/u1"))]
+    # No password is sent, so user-service keeps the password and activation:
+    assert call.kwargs["json"] == {
+        "id": "u1",
+        "username": "kari",
+        "role": "event-admin",
+    }
+
+
+@pytest.mark.integration
+async def test_change_own_role_is_not_sent(client: _TestClient) -> None:
+    await login(client, "admin")
+    async with mock_user_service() as mocked:
+        resp = await client.post(
+            "/users", data=change_role_form(username="tester"), allow_redirects=False
+        )
+        assert resp.status == 303
+        assert location(resp) == ("/users", {"informasjon": CANNOT_CHANGE_OWN_ROLE})
+        assert user_service_calls(mocked) == []
+
+
+@pytest.mark.integration
+async def test_change_role_refused_by_user_service(client: _TestClient) -> None:
+    """user-service answers 409 when the admin changes their own role."""
+    await login(client, "admin")
+    async with mock_user_service() as mocked:
+        mocked.put(f"{USERS_URL}/u1", status=409)
+        resp = await client.post(
+            "/users", data=change_role_form(), allow_redirects=False
+        )
+        assert resp.status == 303
+        assert location(resp) == ("/users", {"informasjon": CANNOT_CHANGE_OWN_ROLE})
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("role", ["", "user-admin", "race-office"])
+async def test_change_to_unknown_role_is_not_sent(
+    client: _TestClient, role: str
+) -> None:
+    await login(client, "admin")
+    async with mock_user_service() as mocked:
+        resp = await client.post(
+            "/users", data=change_role_form(role=role), allow_redirects=False
+        )
+        assert resp.status == 303
+        assert location(resp) == ("/users", {"informasjon": "Ukjent rolle."})
+        assert user_service_calls(mocked) == []
 
 
 # --- 403 and other errors from user-service, as admin -------------------------
@@ -217,6 +313,12 @@ async def test_users_page_error_from_user_service(client: _TestClient) -> None:
             NO_ACCESS_CREATE,
         ),
         ({"delete": "1", "id": "u1"}, "delete", f"{USERS_URL}/u1", NO_ACCESS_DELETE),
+        (
+            {"change_role": "1", "id": "u1", "username": "kari", "role": "admin"},
+            "put",
+            f"{USERS_URL}/u1",
+            NO_ACCESS_UPDATE,
+        ),
     ],
 )
 async def test_users_post_shows_forbidden_from_user_service(
@@ -281,3 +383,40 @@ async def test_adapter_get_all_users(mocked: FakeHttp) -> None:
     users = [{"id": "u1", "username": "kari", "role": "admin"}]
     mocked.get(USERS_URL, payload=users)
     assert await UserAdapter().get_all_users("token") == users
+
+
+@pytest.mark.integration
+async def test_adapter_update_user(mocked: FakeHttp) -> None:
+    mocked.put(f"{USERS_URL}/u1", status=204)
+    assert await UserAdapter().update_user("token", "u1", "kari", "admin") == 204
+
+
+@pytest.mark.integration
+async def test_adapter_update_user_conflict(mocked: FakeHttp) -> None:
+    mocked.put(f"{USERS_URL}/u1", status=409)
+    assert await UserAdapter().update_user("token", "u1", "kari", "admin") == 409
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("status", "error", "reason"),
+    [
+        (401, web.HTTPBadRequest, "401 Unathorized - update_user"),
+        (403, web.HTTPForbidden, NO_ACCESS_UPDATE),
+        (404, web.HTTPBadRequest, USER_NOT_FOUND),
+        (500, web.HTTPBadRequest, "Update user failed."),
+    ],
+)
+async def test_adapter_update_user_errors(
+    mocked: FakeHttp, status: int, error: type[web.HTTPException], reason: str
+) -> None:
+    mocked.put(f"{USERS_URL}/u1", status=status)
+    with pytest.raises(error) as e:
+        await UserAdapter().update_user("token", "u1", "kari", "admin")
+    assert e.value.reason == reason
+
+
+@pytest.mark.integration
+async def test_adapter_update_user_requires_id() -> None:
+    with pytest.raises(Exception, match="Mangler id."):
+        await UserAdapter().update_user("token", "", "kari", "admin")

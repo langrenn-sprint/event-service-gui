@@ -1,6 +1,7 @@
 """Resource module for users view."""
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from http import HTTPStatus
 from urllib.parse import urlencode
@@ -24,6 +25,14 @@ from .utils import (
 
 NO_ACCESS = "Du har ikke tilgang til brukeradministrasjon. Krever rollen admin."
 CANNOT_DELETE_SELF = "Du kan ikke slette brukeren du er logget inn som."
+CANNOT_CHANGE_OWN_ROLE = "Du kan ikke endre rollen til brukeren du er logget inn som."
+# The roles in user-service, with the text shown in the role dropdowns:
+ROLES = {
+    "admin": "Admin (alle rettigheter, også brukere)",
+    "event-admin": "Event (sette opp arrangement)",
+    "result-admin": "Resultat (resultater på renndagen)",
+    "contestant-admin": "Deltaker (etteranmelding på renndagen)",
+}
 LOCAL_TIMEZONE = ZoneInfo("Europe/Oslo")
 # Session key for a new activation link, shown once on the next page.
 ACTIVATION_KEY = "new_activation"
@@ -122,6 +131,7 @@ class Users(web.View):
                     "create_new": create_new,
                     "activation_link": activation_link,
                     "min_password_length": MIN_PASSWORD_LENGTH,
+                    "roles": ROLES,
                 },
             )
         except Exception as e:
@@ -157,6 +167,8 @@ class Users(web.View):
                 session = await get_session(self.request)
                 session[ACTIVATION_KEY] = new_link(username, activation)
                 informasjon = f"Ny aktiveringslenke for {username} er laget."
+            elif "change_role" in form:
+                informasjon = await change_role(user, form)
             elif "delete" in form:
                 w_id = str(form["id"])
                 logging.info(f"Enter delete {w_id}")
@@ -176,3 +188,23 @@ class Users(web.View):
             informasjon = error_message(self, e)
 
         raise web.HTTPSeeOther(location=f"/users?informasjon={informasjon}")
+
+
+async def change_role(user: dict, form: Mapping[str, object]) -> str:
+    """Give another user a new role, and return the message to show.
+
+    An admin cannot change their own role. user-service refuses it (409); the
+    page does not offer it, and it is not sent.
+    """
+    username = str(form.get("username", ""))
+    role = str(form.get("role", ""))
+    if username == user["name"]:
+        return CANNOT_CHANGE_OWN_ROLE
+    if role not in ROLES:
+        return "Ukjent rolle."
+    res = await UserAdapter().update_user(
+        user["token"], str(form["id"]), username, role
+    )
+    if res == HTTPStatus.CONFLICT:
+        return CANNOT_CHANGE_OWN_ROLE
+    return f"Brukeren {username} har nå rollen {role}."

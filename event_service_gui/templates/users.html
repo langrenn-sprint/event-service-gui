@@ -21,10 +21,9 @@
               <hr>
                 <label for="newrole">Rolle</label>
                 <select name="newrole" class="form-control" id="newrole">
-                    <option value="admin">Admin (alle rettigheter, også brukere)</option>
-                    <option value="event-admin">Event (sette opp arrangement)</option>
-                    <option value="result-admin">Resultat (resultater på renndagen)</option>
-                    <option value="contestant-admin">Deltaker (etteranmelding på renndagen)</option>
+                    {% for value, label in roles.items() %}
+                    <option value="{{ value }}">{{ label }}</option>
+                    {% endfor %}
                 </select>
                 <br>
                 <label for="newusername">Brukernavn</label>
@@ -94,7 +93,22 @@
             </tr>
             {% for user in users %}
               <tr>
-                <td>{{ user.role }}</td>
+                <td>
+                  {% if user.username != username %}
+                  <form action=/users method=post class="form-inline">
+                    <input type="hidden" name="id" value="{{ user.id }}">
+                    <input type="hidden" name="username" value="{{ user.username }}">
+                    <select name="role" class="form-control" aria-label="Rolle for {{ user.username }}">
+                      {% for value, label in roles.items() %}
+                      <option value="{{ value }}"{% if value == user.role %} selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                    <input type="submit" name=change_role value="Endre rolle" class="btn btn-default">
+                  </form>
+                  {% else %}
+                  {{ roles.get(user.role, user.role) }}
+                  {% endif %}
+                </td>
                 <td>{{ user.username }}</td>
                 <td>{{ user.status }}</td>
                 <td>
