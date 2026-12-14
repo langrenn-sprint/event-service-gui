@@ -27,6 +27,8 @@ TOKEN_EXPIRY_MARGIN_SECONDS = 10
 NO_ACCESS_CREATE = "Du har ikke tilgang til å opprette brukere. Krever rollen admin."
 NO_ACCESS_DELETE = "Du har ikke tilgang til å slette brukere. Krever rollen admin."
 NO_ACCESS_READ = "Du har ikke tilgang til å se brukere. Krever rollen admin."
+NO_ACCESS_UPDATE = "Du har ikke tilgang til å endre brukere. Krever rollen admin."
+USER_NOT_FOUND = "Brukeren finnes ikke lenger."
 NO_ACCESS_ACTIVATION = (
     "Du har ikke tilgang til å lage aktiveringslenker. Krever rollen admin."
 )
@@ -184,6 +186,45 @@ class UserAdapter:
             else:
                 logging.error(f"delete_user failed - {resp.status}, {resp}")
                 raise web.HTTPBadRequest(reason="Delete user failed.")
+        return resp.status
+
+    async def update_user(
+        self, token: str, user_id: str, username: str, role: str
+    ) -> int:
+        """Give a user a new role.
+
+        No password is sent, so user-service keeps the user's password and
+        any pending activation code.
+
+        Returns:
+            204 when changed, or 409 when it is the user who is logged in:
+            user-service does not let an admin change their own role.
+
+        """
+        servicename = "update_user"
+        headers = MultiDict(
+            [
+                (hdrs.CONTENT_TYPE, "application/json"),
+                (hdrs.AUTHORIZATION, f"Bearer {token}"),
+            ],
+        )
+        request_body = {"id": user_id, "username": username, "role": role}
+        url = f"{USER_SERVICE_URL}/users/{require_id(user_id)}"
+        async with ClientSession() as session:
+            async with session.put(url, headers=headers, json=request_body) as resp:
+                pass
+            logging.info(f"Update user: {user_id} - res {resp.status}")
+            if resp.status in (HTTPStatus.NO_CONTENT, HTTPStatus.CONFLICT):
+                pass
+            elif resp.status == HTTPStatus.UNAUTHORIZED:
+                raise web.HTTPBadRequest(reason=f"401 Unathorized - {servicename}")
+            elif resp.status == HTTPStatus.FORBIDDEN:
+                raise web.HTTPForbidden(reason=NO_ACCESS_UPDATE)
+            elif resp.status == HTTPStatus.NOT_FOUND:
+                raise web.HTTPBadRequest(reason=USER_NOT_FOUND)
+            else:
+                logging.error(f"update_user failed - {resp.status}, {resp}")
+                raise web.HTTPBadRequest(reason="Update user failed.")
         return resp.status
 
     async def get_all_users(self, token: str) -> list:
