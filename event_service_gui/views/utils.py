@@ -479,6 +479,35 @@ async def get_event(token: str, event_id: str) -> dict:
     return event
 
 
+NOT_PUBLISHED = "Arrangementet er ikke publisert ennå."
+
+
+def is_visible(user: dict, event: dict) -> bool:
+    """Return True if the user may see the event's public pages (#250).
+
+    Guests only see published events; logged-in users of all roles see all.
+    """
+    return bool(user.get("loggedin")) or bool(event.get("published"))
+
+
+def visible_events(user: dict, events: list) -> list:
+    """Return the events the user may see, e.g. for the list on the main page."""
+    return [event for event in events if is_visible(user, event)]
+
+
+async def get_public_event(user: dict, event_id: str) -> dict:
+    """Get the event for a page that guests may see, as get_event.
+
+    A guest asking for an unpublished event is sent to the main page with a
+    message, and gets no data about it. Call it before reading anything else
+    about the event. Without event_id there is nothing to hide.
+    """
+    event = await get_event(user["token"], event_id)
+    if event_id and not is_visible(user, event):
+        raise web.HTTPSeeOther(location=f"/?informasjon={NOT_PUBLISHED}")
+    return event
+
+
 def get_next_race_info(next_race_time_events: list, race_id: str) -> list:
     """Enrich start list with next race info."""
     startlist = []

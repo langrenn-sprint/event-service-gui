@@ -8,7 +8,14 @@ from aiohttp import web
 
 from event_service_gui.adapters import EventsAdapter
 
-from .utils import check_login_open, error_text, get_event, is_login_error, raise_error
+from .utils import (
+    check_login_open,
+    error_text,
+    get_event,
+    is_login_error,
+    raise_error,
+    visible_events,
+)
 
 
 class Main(web.View):
@@ -28,15 +35,16 @@ class Main(web.View):
         try:
             user = await check_login_open(self)
 
+            # Guests only see published events (#250):
+            events = visible_events(
+                user, await EventsAdapter().get_all_events(user["token"])
+            )
             if action == "REST":
-                events = await EventsAdapter().get_all_events(user["token"])
                 body = json.dumps(events, default=str, ensure_ascii=False)
                 return web.Response(
                     status=200, body=body, content_type="application/json"
                 )
             event = await get_event(user["token"], "")
-
-            events = await EventsAdapter().get_all_events(user["token"])
             logging.debug(f"Events: {events}")
 
             return await aiohttp_jinja2.render_template_async(

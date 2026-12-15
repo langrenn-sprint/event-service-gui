@@ -12,7 +12,7 @@ from event_service_gui.adapters import (
     StartAdapter,
 )
 
-from .utils import check_login_open
+from .utils import check_login_open, get_public_event
 
 
 class CsvList(web.View):
@@ -32,6 +32,8 @@ class CsvList(web.View):
             raise web.HTTPSeeOther(location=f"/?informasjon={informasjon}") from None
 
         user = await check_login_open(self)
+        # a guest gets nothing about an unpublished event:
+        await get_public_event(user, event_id)
 
         if action == "raceplan":
             csvdata = await RaceplansAdapter().get_all_races(user["token"], event_id)

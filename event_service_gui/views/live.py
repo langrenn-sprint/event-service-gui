@@ -16,7 +16,7 @@ from event_service_gui.services import (
 
 from .utils import (
     check_login_open,
-    get_event,
+    get_public_event,
     get_qualification_text,
     raise_error,
 )
@@ -41,7 +41,7 @@ class Live(web.View):
             informasjon = ""
         try:
             user = await check_login_open(self)
-            event = await get_event(user["token"], event_id)
+            event = await get_public_event(user, event_id)
             races = []
             colseparators = []
             colclass = "w3-third"
