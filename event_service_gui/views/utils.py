@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import secrets
+import time
 from typing import Any, NoReturn
 from urllib.parse import urlencode, urlsplit
 
@@ -30,6 +31,7 @@ from event_service_gui.adapters.competition_format_adapter import (
 from event_service_gui.adapters.login_errors import LoginExpiredError, is_login_error
 from event_service_gui.services import (
     RaceclassResultsService,
+    preview_link,
 )
 
 ADMIN_ROLE = "admin"
@@ -317,20 +319,46 @@ async def check_login_api(self) -> dict:
     }
 
 
+# Session key for the events a guest may preview: {event id: expiry} (#251).
+PREVIEW_SESSION_KEY = "preview_events"
+
+
 async def check_login_open(self) -> dict:
-    """Check login and return credentials."""
-    user = {}
+    """Check login and return credentials, also for guests.
+
+    A guest who opens a page with a valid preview link (?preview=<token>)
+    may see that unpublished event until the link expires. This is kept in
+    the session, so the guest can move between the event's pages without
+    the token. user["previews"] holds {event id: expiry}; user["preview_error"]
+    is True when the page was opened with an invalid or expired link.
+    """
     session = await get_session(self.request)
     loggedin = UserAdapter().isloggedin(session)
     if loggedin:
-        user = {
+        return {
             "name": session["name"],
             "loggedin": True,
             "token": session["token"],
         }
-    else:
-        user = {"name": "Gjest", "loggedin": False, "token": ""}
-
+    user = {"name": "Gjest", "loggedin": False, "token": ""}
+    now = time.time()
+    stored = session.get(PREVIEW_SESSION_KEY)
+    previews = {
+        str(event_id): int(expires)
+        for event_id, expires in (stored if isinstance(stored, dict) else {}).items()
+        if isinstance(expires, int) and expires > now
+    }
+    token = self.request.rel_url.query.get("preview", "")
+    if token:
+        valid = preview_link.verify_token(token, now)
+        if valid:
+            event_id, expires = valid
+            previews[event_id] = expires
+        else:
+            user["preview_error"] = True
+    if previews != stored and (previews or stored):
+        session[PREVIEW_SESSION_KEY] = previews
+    user["previews"] = previews
     return user
 
 
@@ -480,14 +508,32 @@ async def get_event(token: str, event_id: str) -> dict:
 
 
 NOT_PUBLISHED = "Arrangementet er ikke publisert ennå."
+PREVIEW_INVALID = (
+    "Forhåndsvisningslenken er ugyldig eller utløpt. Be arrangøren om en ny lenke."
+)
+
+
+def is_preview(user: dict, event: dict) -> bool:
+    """Return True if a guest sees an unpublished event with a preview link (#251)."""
+    expires = user.get("previews", {}).get(str(event.get("id", "")), 0)
+    return (
+        not user.get("loggedin")
+        and not event.get("published")
+        and expires > time.time()
+    )
 
 
 def is_visible(user: dict, event: dict) -> bool:
     """Return True if the user may see the event's public pages (#250).
 
-    Guests only see published events; logged-in users of all roles see all.
+    Guests only see published events, and events they have a valid preview
+    link for; logged-in users of all roles see all.
     """
-    return bool(user.get("loggedin")) or bool(event.get("published"))
+    return (
+        bool(user.get("loggedin"))
+        or bool(event.get("published"))
+        or is_preview(user, event)
+    )
 
 
 def visible_events(user: dict, events: list) -> list:
@@ -504,7 +550,10 @@ async def get_public_event(user: dict, event_id: str) -> dict:
     """
     event = await get_event(user["token"], event_id)
     if event_id and not is_visible(user, event):
-        raise web.HTTPSeeOther(location=f"/?informasjon={NOT_PUBLISHED}")
+        informasjon = PREVIEW_INVALID if user.get("preview_error") else NOT_PUBLISHED
+        raise web.HTTPSeeOther(location=f"/?informasjon={informasjon}")
+    # The pages show a banner while a guest previews the event:
+    event["preview"] = bool(event_id) and is_preview(user, event)
     return event
 
 
