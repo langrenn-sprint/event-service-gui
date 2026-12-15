@@ -123,11 +123,18 @@ def get_session_storage() -> EncryptedCookieStorage:
     )
 
 
+# Pages for users who are about to log in: the instance banner is shown here
+# also when nobody is logged in.
+BEFORE_LOGIN_PATHS = ("/login", "/activate")
+
+
 async def instance_context_processor(request: web.Request) -> dict:
     """Add banners and admin flag to the context of all templates.
 
-    The backup banner is only for logged-in users: it concerns those who
-    run the event, not visitors following the results.
+    The banners concern those who run the event, not visitors following the
+    results, so they are only shown to logged-in users. The instance banner
+    is also shown on the login and activation pages, so an operator sees
+    which instance this is before logging in.
     """
     logged_in = False
     is_admin = False
@@ -140,10 +147,11 @@ async def instance_context_processor(request: web.Request) -> dict:
     instance_banner = None
     backup_banner = None
     service = SystemStatusService()
-    try:
-        instance_banner = service.get_banner()
-    except Exception:
-        logging.exception("Error creating instance banner")
+    if logged_in or request.path in BEFORE_LOGIN_PATHS:
+        try:
+            instance_banner = service.get_banner()
+        except Exception:
+            logging.exception("Error creating instance banner")
     if logged_in:
         try:
             backup_banner = service.get_backup_banner()

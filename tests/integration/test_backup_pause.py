@@ -519,8 +519,8 @@ async def test_banner_only_for_logged_in_users(
     instance("Laptop reserve", "standby")
     status_file(status_with_pause(until=None))
 
-    # Visitors (e.g. following the results) do not see the backup banner,
-    # but do see the instance banner.
+    # Visitors do not see the backup banner; on the login page they see the
+    # instance banner (see test_system_status for the other pages).
     text = await (await client.get("/login")).text()
     assert 'id="backup-banner"' not in text
     assert 'id="instance-banner"' in text

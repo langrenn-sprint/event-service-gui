@@ -10,7 +10,11 @@ import pytest
 from aiohttp.test_utils import TestClient as _TestClient
 from .fake_http import FakeHttp
 
-from event_service_gui.adapters import ServiceHealthAdapter, SystemStatusAdapter
+from event_service_gui.adapters import (
+    EventsAdapter,
+    ServiceHealthAdapter,
+    SystemStatusAdapter,
+)
 from event_service_gui.adapters.user_adapter import get_role_from_token
 from event_service_gui.services import SystemStatusService
 from event_service_gui.services.system_status_service import format_mib, format_percent
@@ -478,6 +482,54 @@ async def test_banner_not_shown_in_production(client: _TestClient, instance) -> 
     resp = await client.get("/login")
     assert resp.status == 200
     assert 'id="instance-banner"' not in await resp.text()
+
+
+@pytest.fixture
+def no_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The main page without event-service."""
+
+    async def get_all_events(*_) -> list:
+        return []
+
+    monkeypatch.setattr(EventsAdapter, "get_all_events", get_all_events)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("role", ["test", "standby", "unknown-role"])
+async def test_banner_hidden_from_guests(
+    client: _TestClient, instance, no_events, role: str
+) -> None:
+    """Visitors following the event do not see which instance this is."""
+    instance("Upcloud test", role)
+    resp = await client.get("/")
+    assert resp.status == 200
+    assert 'id="instance-banner"' not in await resp.text()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("path", ["/login", "/activate"])
+async def test_banner_shown_to_guests_before_login(
+    client: _TestClient, instance, path: str
+) -> None:
+    """An operator sees the instance before logging in."""
+    instance("Upcloud test", "test")
+    resp = await client.get(path)
+    assert resp.status == 200
+    assert "TESTINSTANS: Upcloud test" in await resp.text()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "role", ["admin", "event-admin", "result-admin", "contestant-admin"]
+)
+async def test_banner_shown_to_logged_in_users(
+    client: _TestClient, instance, no_events, role: str
+) -> None:
+    instance("Upcloud test", "test")
+    await login(client, role)
+    resp = await client.get("/")
+    assert resp.status == 200
+    assert "TESTINSTANS: Upcloud test" in await resp.text()
 
 
 @pytest.mark.integration
