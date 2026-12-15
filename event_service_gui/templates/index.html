@@ -18,7 +18,7 @@
     {% for oneevent in events %}
       <section class="row" aria-label="Event">
         <div class="col-sm-12">
-          <h2>{{ oneevent.date_of_event }}: {{ oneevent.name }}, {{ oneevent.organiser }} <a target=_new href="{{ oneevent.webpage }}">(mer info)</a></h2>
+          <h2>{{ oneevent.date_of_event }}: {{ oneevent.name }}, {{ oneevent.organiser }} <a target=_new href="{{ oneevent.webpage }}">(mer info)</a>{% if not oneevent.published %} <span class="label label-warning">Ikke publisert</span>{% endif %}</h2>
         </div>
       </section>
       <br>

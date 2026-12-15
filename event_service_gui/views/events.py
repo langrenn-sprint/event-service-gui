@@ -121,6 +121,8 @@ class Events(web.View):
                     "organiser": form["organiser"],
                     "webpage": form["webpage"],
                     "information": form["information"],
+                    # PUT replaces the event, so the flag is always sent:
+                    "published": "published" in form,
                     "id": event_id,
                 }
                 await EventsAdapter().update_event(

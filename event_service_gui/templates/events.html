@@ -150,6 +150,11 @@
           <td></td>
         </tr>
         <tr>
+          <td><label for="published">Publisert</label></td>
+          <td><input type=checkbox name=published id="published" value="true"{% if event.published %} checked{% endif %} aria-describedby="published_help"></td>
+          <td id="published_help">Startlister, resultater osv. vises for alle uten innlogging. Før det ser bare innloggede brukere arrangementet.</td>
+        </tr>
+        <tr>
           <td></td>
           <td>
             <input type="submit" name=update value="  Lagre  " class="btn btn-default" data-save>

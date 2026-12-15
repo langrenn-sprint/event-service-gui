@@ -20,6 +20,7 @@ from .utils import (
     error_message,
     error_text,
     get_event,
+    get_public_event,
     is_login_error,
     perform_seeding,
     raise_error,
@@ -43,7 +44,7 @@ class Contestants(web.View):
 
         try:
             user = await check_login_open(self)
-            event = await get_event(user["token"], event_id)
+            event = await get_public_event(user, event_id)
 
             try:
                 informasjon = self.request.rel_url.query["informasjon"]

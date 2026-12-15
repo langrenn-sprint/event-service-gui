@@ -39,7 +39,7 @@ def location(resp) -> tuple[str, dict]:
 
 @pytest.fixture
 def get_event(monkeypatch: pytest.MonkeyPatch):
-    """Let get_event on the start page raise the error set in .error."""
+    """Let get_public_event on the start page raise the error set in .error."""
 
     class State:
         error: Exception | None = None
@@ -51,7 +51,9 @@ def get_event(monkeypatch: pytest.MonkeyPatch):
             raise state.error
         return EVENT
 
-    monkeypatch.setattr("event_service_gui.views.start.get_event", fake_get_event)
+    monkeypatch.setattr(
+        "event_service_gui.views.start.get_public_event", fake_get_event
+    )
     return state
 
 
