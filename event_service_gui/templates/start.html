@@ -30,7 +30,7 @@
                   <td><nobr><a href=start?klasse={{ raceclass.name }}&event_id={{ event_id }}&runde=F>Finale</a></nobr></td>
                 {% endif %}
               {% else %}
-                <td><nobr><a target=_new href=print_lists?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=live>{{ ac_name }}</a></nobr></td>
+                <td><nobr><a target=_new href=start?klasse={{ raceclass.name }}&event_id={{ event_id }}&action=live>{{ ac_name }}</a></nobr></td>
               {% endif %}
             </tr>
           {% endfor %}

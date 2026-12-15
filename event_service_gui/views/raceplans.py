@@ -57,20 +57,25 @@ class Raceplans(web.View):
                 user["token"], event_id
             )
             races = []
+            races_for_summary = []
             if action == "edit_one":
                 html_template = "raceplan_edit.html"
                 race = await RaceplansAdapter().get_race_by_id(
                     user["token"], self.request.rel_url.query["race_id"]
                 )
                 races.append(race)
+                races_for_summary = await RaceplansAdapter().get_all_races(
+                    user["token"], event_id
+                )
                 valgt_klasse = race["raceclass"]
             else:
                 races = await RaceplansAdapter().get_all_races(user["token"], event_id)
+                races_for_summary = races
             raceplan_summary = []
-            if len(races) == 0:
+            if len(races_for_summary) == 0:
                 informasjon = f"{informasjon} Ingen kjøreplaner funnet."
             else:
-                raceplan_summary = get_raceplan_summary(races, raceclasses)
+                raceplan_summary = get_raceplan_summary(races_for_summary, raceclasses)
             # generate text explaining qualification rule (videre til)
             for race in races:
                 race["next_race"] = get_qualification_text(race)

@@ -327,10 +327,9 @@ async def check_login_open(self) -> dict:
     """Check login and return credentials, also for guests.
 
     A guest who opens a page with a valid preview link (?preview=<token>)
-    may see that unpublished event until the link expires. This is kept in
-    the session, so the guest can move between the event's pages without
-    the token. user["previews"] holds {event id: expiry}; user["preview_error"]
-    is True when the page was opened with an invalid or expired link.
+    gets the preview banner until the link expires. This is kept in the
+    session so the banner persists while navigating without the token.
+    user["previews"] holds {event id: expiry}.
     """
     session = await get_session(self.request)
     loggedin = UserAdapter().isloggedin(session)
@@ -354,8 +353,6 @@ async def check_login_open(self) -> dict:
         if valid:
             event_id, expires = valid
             previews[event_id] = expires
-        else:
-            user["preview_error"] = True
     if previews != stored and (previews or stored):
         session[PREVIEW_SESSION_KEY] = previews
     user["previews"] = previews
@@ -508,9 +505,6 @@ async def get_event(token: str, event_id: str) -> dict:
 
 
 NOT_PUBLISHED = "Arrangementet er ikke publisert ennå."
-PREVIEW_INVALID = (
-    "Forhåndsvisningslenken er ugyldig eller utløpt. Be arrangøren om en ny lenke."
-)
 
 
 def is_preview(user: dict, event: dict) -> bool:
@@ -524,10 +518,10 @@ def is_preview(user: dict, event: dict) -> bool:
 
 
 def is_visible(user: dict, event: dict) -> bool:
-    """Return True if the user may see the event's public pages (#250).
+    """Return True if the event should appear in the main-page listing (#250).
 
-    Guests only see published events, and events they have a valid preview
-    link for; logged-in users of all roles see all.
+    Guests see published events and any event they have a valid preview link
+    for; logged-in users of all roles see all.
     """
     return (
         bool(user.get("loggedin"))
@@ -541,18 +535,9 @@ def visible_events(user: dict, events: list) -> list:
     return [event for event in events if is_visible(user, event)]
 
 
-async def get_public_event(user: dict, event_id: str) -> dict:
-    """Get the event for a page that guests may see, as get_event.
-
-    A guest asking for an unpublished event is sent to the main page with a
-    message, and gets no data about it. Call it before reading anything else
-    about the event. Without event_id there is nothing to hide.
-    """
+async def get_event_with_preview(user: dict, event_id: str) -> dict:
+    """Get an event and mark it as a preview when a guest has a valid link."""
     event = await get_event(user["token"], event_id)
-    if event_id and not is_visible(user, event):
-        informasjon = PREVIEW_INVALID if user.get("preview_error") else NOT_PUBLISHED
-        raise web.HTTPSeeOther(location=f"/?informasjon={informasjon}")
-    # The pages show a banner while a guest previews the event:
     event["preview"] = bool(event_id) and is_preview(user, event)
     return event
 
@@ -815,14 +800,22 @@ START_ENTRY_FIELDS = (
 )
 
 
-async def create_start(user: dict, form: dict) -> str:
+async def create_start(
+    user: dict, form: dict, *, include_start_time: bool = False
+) -> str:
     """Add one start to the race in the form (Legg til)."""
     try:
         new_start, new_race = await prepare_start(user, form, form["race_id"])
     except InvalidStartError as e:
         return str(e)
     await StartAdapter().create_start_entry(user["token"], new_start)
-    informasjon = f"Startnr {new_start['bib']} er lagt til."
+    if include_start_time:
+        informasjon = (
+            f"Startnr {new_start['bib']} er lagt til. "
+            f"Start kl. {new_race['start_time'][-8:]}."
+        )
+    else:
+        informasjon = f"Startnr {new_start['bib']} er lagt til."
     informasjon += await update_previous_result(user, form, new_start, new_race)
     return informasjon
 

@@ -1,10 +1,8 @@
 """Integration test cases for preview links (#251).
 
 Event-admin and admin can make a preview link for an unpublished event. A
-guest who opens it may see that event's public pages until the link
-expires, with a banner, also after moving to other pages without the token.
-The link gives nothing for other events or pages that need login, and a
-changed, expired or foreign token gives nothing at all.
+guest who opens it sees a preview banner on that event's public pages until
+the link expires. Direct links to public pages remain accessible without it.
 """
 
 import time
@@ -20,8 +18,6 @@ from event_service_gui.adapters import (
 )
 from event_service_gui.services import preview_link
 from event_service_gui.views.events import NO_ACCESS_PREVIEW
-from event_service_gui.views.utils import PREVIEW_INVALID
-
 from .fake_http import FakeHttp
 from .test_publish import PUBLIC_PAGES, blocked, events, location, no_backend  # noqa: F401
 from .test_system_status import login
@@ -198,7 +194,7 @@ async def test_no_button_without_key(
 async def test_link_opens_every_public_page(
     client: _TestClient, events: dict, no_backend: FakeHttp, page: str
 ) -> None:
-    """Opened once, the link lets the guest move to the other pages without it."""
+    """The preview is kept in the session while moving between public pages."""
     token, _ = preview_link.make_token("e1")
     resp = await client.get(with_token(page, token), allow_redirects=False)
     assert not blocked(resp)
@@ -235,18 +231,17 @@ async def test_main_page_lists_previewed_event(
 
 
 @pytest.mark.integration
-async def test_link_gives_nothing_for_other_events(
-    client: _TestClient, events: dict, no_backend: FakeHttp
+async def test_preview_banner_is_limited_to_its_event(
+    client: _TestClient, events: dict, photos_page: str
 ) -> None:
     events["e3"] = dict(events["e1"], id="e3", name="Annen")
     token, _ = preview_link.make_token("e1")
-    await client.get(f"/start?event_id=e1&preview={token}", allow_redirects=False)
-    assert blocked(await client.get("/start?event_id=e3", allow_redirects=False))
-    # nor with the token on the other event's page:
-    resp = await client.get(
-        f"/start?event_id=e3&preview={token}", allow_redirects=False
+    assert BANNER in await get_photos(client, with_token(photos_page, token))
+    other_event_page = photos_page.replace("event_id=e1", "event_id=e3")
+    assert BANNER not in await get_photos(client, other_event_page)
+    assert BANNER not in await get_photos(
+        client, with_token(other_event_page, token)
     )
-    assert blocked(resp)
 
 
 @pytest.mark.integration
@@ -273,23 +268,18 @@ async def test_link_gives_no_pages_that_need_login(
 async def test_invalid_link(
     client: _TestClient, events: dict, no_backend: FakeHttp, token: str
 ) -> None:
-    resp = await client.get(
-        f"/start?event_id=e1&preview={token}", allow_redirects=False
-    )
-    assert resp.status == HTTPStatus.SEE_OTHER
-    assert location(resp) == ("/", {"informasjon": PREVIEW_INVALID})
-    assert no_backend.requests == {}
+    resp = await client.get(f"/start?event_id=e1&preview={token}", allow_redirects=False)
+    assert not blocked(resp)
 
 
 @pytest.mark.integration
-async def test_preview_ends_when_link_expires(
-    client: _TestClient, events: dict, no_backend: FakeHttp, frozen: list[float]
+async def test_preview_banner_ends_when_link_expires(
+    client: _TestClient, photos_page: str, frozen: list[float]
 ) -> None:
     token, expires = preview_link.make_token("e1")
-    await client.get(f"/start?event_id=e1&preview={token}", allow_redirects=False)
-    assert not blocked(await client.get("/live?event_id=e1", allow_redirects=False))
+    assert BANNER in await get_photos(client, with_token(photos_page, token))
     frozen[0] = expires + 1
-    assert blocked(await client.get("/live?event_id=e1", allow_redirects=False))
+    assert BANNER not in await get_photos(client, photos_page)
 
 
 @pytest.mark.integration

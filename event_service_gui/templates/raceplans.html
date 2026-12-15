@@ -161,21 +161,25 @@
           <tr>
             <td>{{ raceclass.name }}</td>
             <td>{{ raceclass.timeQ }}</td>
-            <td>{{ raceclass.timeS }}</td>
-            <td>{{ raceclass.timeF }}</td>
+            <td>
+              {{ raceclass.timeS }}
+              {% if raceclass.warning_pauseS %}
+                &nbsp;<img width=15 src="../static/warning.png" alt="Advarsel" title="For kort hviletid før semifinalene">
+              {% endif %}
+            </td>
+            <td>
+              {{ raceclass.timeF }}
+              {% if raceclass.warning_pauseF %}
+                &nbsp;<img width=15 src="../static/warning.png" alt="Advarsel" title="For kort hviletid før finalene">
+              {% endif %}
+            </td>
             <td>{{ raceclass.no_of_contestants }}</td>
             {% if action == "edit_time" %}
               <td align="center">
                 {{ raceclass.min_pauseS }}
-                {% if raceclass.warning_pauseS %}
-                  &nbsp;<img width=15 src="../static/warning.png" title="Short connection between flights!">
-                {% endif %}
               </td>
               <td align="center">
                 {{ raceclass.min_pauseF }}
-                {% if raceclass.warning_pauseF %}
-                  &nbsp;<img width=15 src="../static/warning.png" title="Short connection between flights!">
-                {% endif %}
               </td>
             {% endif %}
           </tr>

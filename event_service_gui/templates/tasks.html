@@ -365,6 +365,29 @@
     </tr>
     {% endif %}
     <tr>
+      <td>7. Arrangement: Publiser</td>
+      <td></td>
+      {% if event.published %}
+        <td id=green>Publisert</td>
+      {% else %}
+        <td id=red>Ikke publisert</td>
+      {% endif %}
+      <td>
+        <form action=/tasks method=post>
+          <input type="hidden" name="event_id" value="{{ event_id }}">
+          {% if event.published %}
+            <input type="hidden" name="publish_event" value="false">
+            <input type="submit" value="Av-publiser arrangement" class="btn btn-warning">
+          {% else %}
+            <input type="hidden" name="publish_event" value="true">
+            <input type="submit" value="Publiser arrangement" class="btn btn-success">
+          {% endif %}
+        </form>
+      </td>
+      <td>Upubliserte arrangementer vises ikke på forsiden, men direktelenker til startlistene og kjøreplanen fungerer.</td>
+      <td></td>
+    </tr>
+    <tr>
       <td>Eksporter data</td>
       <td>
         <a href="https://youtube.com/clip/Ugkxur0WbXlews2KE7ItDdHbPOvEU_vxOQFh?si=PAzvCGYCvAHJk5Bv" target="_blank">

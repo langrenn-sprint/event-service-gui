@@ -21,6 +21,7 @@ from event_service_gui.adapters import (
     StartAdapter,
     TimeEventsAdapter,
 )
+from event_service_gui.views import contestants, utils
 
 from .test_config_access import EVENT_ID, fakes, login, photo_service
 
@@ -321,6 +322,74 @@ async def test_add_start_to_empty_heat(
     race_service.add_race("qa3", "Q", [])
     assert await add(client, "qa3", "9") == "Startnr 9 er lagt til."
     assert race_service.bibs("qa3") == {9: 1}
+
+
+@pytest.mark.integration
+async def test_create_start_confirmation_can_include_start_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    new_start = {"bib": 9}
+    new_race = {"order": 4, "start_time": "2026-11-06T09:00:00"}
+
+    async def prepare_start(*_) -> tuple[dict, dict]:
+        return new_start, new_race
+
+    async def create_start_entry(*_) -> str:
+        return "s1"
+
+    async def update_previous_result(*_) -> str:
+        return ""
+
+    monkeypatch.setattr(utils, "prepare_start", prepare_start)
+    monkeypatch.setattr(StartAdapter, "create_start_entry", create_start_entry)
+    monkeypatch.setattr(utils, "update_previous_result", update_previous_result)
+
+    message = await utils.create_start(
+        {"token": "token"},
+        {"race_id": "race-1"},
+        include_start_time=True,
+    )
+
+    assert message == "Startnr 9 er lagt til. Start kl. 09:00:00."
+
+
+@pytest.mark.integration
+async def test_after_registration_includes_start_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    races = [
+        {
+            "id": "race-1",
+            "round": "Q",
+            "no_of_contestants": 1,
+            "start_entries": [{"startlist_id": "startlist-1"}],
+            "start_time": "2026-11-06T09:00:00",
+        }
+    ]
+    create_start_calls: list[bool] = []
+
+    async def get_races(*_) -> list:
+        return races
+
+    async def get_race_by_id(*_) -> dict:
+        return {"id": "race-1", "start_entries": [{"startlist_id": "startlist-1"}]}
+
+    async def create_start(
+        _user: dict, _form: dict, *, include_start_time: bool = False
+    ) -> str:
+        create_start_calls.append(include_start_time)
+        return "bekreftelse"
+
+    monkeypatch.setattr(
+        contestants.RaceplansAdapter, "get_races_by_racesclass", get_races
+    )
+    monkeypatch.setattr(contestants.RaceplansAdapter, "get_race_by_id", get_race_by_id)
+    monkeypatch.setattr(contestants, "create_start", create_start)
+
+    message = await contestants.add_to_startlist("token", "event-1", "G11", 9)
+
+    assert message == "bekreftelse"
+    assert create_start_calls == [True]
 
 
 @pytest.mark.integration
