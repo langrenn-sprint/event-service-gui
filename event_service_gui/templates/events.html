@@ -163,6 +163,68 @@
         </tr>
       </table>
     </form>
+    {% if can_preview and not event.published %}
+    <div id=spacer></div>
+    <section aria-label="Forhåndsvisning">
+      <table>
+        <tr>
+          <td colspan=2 id=headerblue>Forhåndsvisning</td>
+        </tr>
+        <tr>
+          <td colspan=2>
+            <p>Arrangementet er ikke publisert. Med en forhåndsvisningslenke kan noen uten
+            innlogging se startlister, resultater osv. for dette arrangementet, f.eks. for å
+            kontrollere oppsettet. Lenken gjelder i 7 dager, også etter at du har laget en ny.</p>
+          </td>
+        </tr>
+        {% if preview_link %}
+        <tr>
+          <td colspan=2>
+            <div class="alert alert-info">
+              <p>Gi lenken til den som skal se arrangementet. Den gjelder til {{ preview_link.expires }}.
+              <strong>Den vises bare nå.</strong> Hvis den blir borte, lag en ny.</p>
+              <input type=text readonly class="form-control" id="preview_link" value="{{ preview_link.path }}" data-path="{{ preview_link.path }}" aria-label="Forhåndsvisningslenke">
+              <br>
+              <button type="button" class="btn btn-default" id="copy_preview_link">Kopier lenken</button>
+              <span id="copy_preview_status" role="status"></span>
+            </div>
+            <script type="text/javascript">
+              (function () {
+                // The link uses the address the admin sees, also behind a proxy:
+                var field = document.getElementById("preview_link");
+                field.value = window.location.origin + field.dataset.path;
+                document.getElementById("copy_preview_link").addEventListener("click", function () {
+                  var status = document.getElementById("copy_preview_status");
+                  field.select();
+                  if (navigator.clipboard) {
+                    navigator.clipboard.writeText(field.value).then(
+                      function () { status.textContent = " Kopiert."; },
+                      function () { status.textContent = " Marker lenken og kopier den selv."; }
+                    );
+                  } else {
+                    status.textContent = " Marker lenken og kopier den selv.";
+                  }
+                });
+              })();
+            </script>
+          </td>
+        </tr>
+        {% endif %}
+        <tr>
+          <td colspan=2>
+            {% if preview_available %}
+            <form action=/events method=post>
+              <input type="hidden" name="event_id" value="{{ event.id }}">
+              <input type="submit" name=preview_link value="Lag forhåndsvisningslenke" class="btn btn-default">
+            </form>
+            {% else %}
+            <p>Forhåndsvisningslenker er ikke tilgjengelige: JWT_SECRET er ikke satt for GUI-et.</p>
+            {% endif %}
+          </td>
+        </tr>
+      </table>
+    </section>
+    {% endif %}
     {% endif %}
   </div>
 {% endblock %}
