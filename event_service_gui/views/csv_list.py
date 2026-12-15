@@ -12,7 +12,10 @@ from event_service_gui.adapters import (
     StartAdapter,
 )
 
-from .utils import check_login_open, get_public_event
+from .utils import check_login_open, get_public_event, raise_error
+
+# The exports /csv can make, given as ?action=:
+ACTIONS = ("raceplan", "startlist", "contestants", "results")
 
 
 class CsvList(web.View):
@@ -31,57 +34,68 @@ class CsvList(web.View):
             informasjon = "Velg et arrangement og en handling for å vise innholdet."
             raise web.HTTPSeeOther(location=f"/?informasjon={informasjon}") from None
 
-        user = await check_login_open(self)
-        # a guest gets nothing about an unpublished event:
-        await get_public_event(user, event_id)
+        if action not in ACTIONS:
+            informasjon = f"Ukjent CSV-eksport: {action}."
+            raise web.HTTPSeeOther(location=f"/?informasjon={informasjon}")
 
-        if action == "raceplan":
-            csvdata = await RaceplansAdapter().get_all_races(user["token"], event_id)
-            fields = get_fields_raceplan()
-        elif action == "startlist":
-            try:
-                race_round = self.request.rel_url.query["round"]
-            except Exception:
-                race_round = ""
-            csvdata = await get_startlist_data(event_id, user, race_round)
-            fields = get_fields_startlist()
-        elif action == "contestants":
-            csvdata = await ContestantsAdapter().get_all_contestants(
-                user["token"], event_id
+        try:
+            user = await check_login_open(self)
+            # a guest gets nothing about an unpublished event:
+            await get_public_event(user, event_id)
+
+            if action == "raceplan":
+                csvdata = await RaceplansAdapter().get_all_races(
+                    user["token"], event_id
+                )
+                fields = get_fields_raceplan()
+            elif action == "startlist":
+                try:
+                    race_round = self.request.rel_url.query["round"]
+                except Exception:
+                    race_round = ""
+                csvdata = await get_startlist_data(event_id, user, race_round)
+                fields = get_fields_startlist()
+            elif action == "contestants":
+                csvdata = await ContestantsAdapter().get_all_contestants(
+                    user["token"], event_id
+                )
+                fields = get_fields_contestants()
+            elif action == "results":
+                try:
+                    valgt_klasse = self.request.rel_url.query["klasse"]
+                except Exception:
+                    valgt_klasse = ""
+                if valgt_klasse:
+                    results = await RaceclassResultsAdapter().get_raceclass_result(
+                        event_id, valgt_klasse
+                    )
+                    if results:
+                        csvdata = results["ranking_sequence"]
+                else:
+                    results = await RaceclassResultsAdapter().get_all_raceclass_results(
+                        event_id
+                    )
+                    if results:
+                        for raceclass in results:
+                            for entry in raceclass["ranking_sequence"]:
+                                entry["raceclass"] = raceclass["raceclass"]
+                                csvdata.append(entry)
+                fields = get_fields_results(user)
+
+            # convert to csv format
+            output = io.StringIO()
+            writer = csv.DictWriter(
+                output, fieldnames=fields, delimiter=";", extrasaction="ignore"
             )
-            fields = get_fields_contestants()
-        elif action == "results":
-            try:
-                valgt_klasse = self.request.rel_url.query["klasse"]
-            except Exception:
-                valgt_klasse = ""
-            if valgt_klasse:
-                results = await RaceclassResultsAdapter().get_raceclass_result(
-                    event_id, valgt_klasse
-                )
-                if results:
-                    csvdata = results["ranking_sequence"]
-            else:
-                results = await RaceclassResultsAdapter().get_all_raceclass_results(
-                    event_id
-                )
-                if results:
-                    for raceclass in results:
-                        for entry in raceclass["ranking_sequence"]:
-                            entry["raceclass"] = raceclass["raceclass"]
-                            csvdata.append(entry)
-            fields = get_fields_results(user)
+            writer.writeheader()
+            writer.writerows(csvdata)
+            informasjon = output.getvalue()
 
-        # convert to csv format
-        output = io.StringIO()
-        writer = csv.DictWriter(
-            output, fieldnames=fields, delimiter=";", extrasaction="ignore"
-        )
-        writer.writeheader()
-        writer.writerows(csvdata)
-        informasjon = output.getvalue()
-
-        return web.Response(text=informasjon)
+            return web.Response(text=informasjon)
+        except Exception as e:
+            # 401 to the login page, other errors to the main page with a
+            # message; redirects, e.g. for an unpublished event, pass through.
+            raise_error(self, e)
 
 
 async def get_startlist_data(event_id: str, user: dict, race_round: str) -> list:
