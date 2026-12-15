@@ -1,8 +1,8 @@
 """Integration test cases for the CSV export /csv (#252).
 
 Errors on /csv are handled as on the other pages: an expired login sends
-the user to the login page, other errors send the user to the main page
-with a message, and the redirect for an unpublished event passes through.
+the user to the login page, and other errors send the user to the main page
+with a message. Guests can export an unpublished event through a direct link.
 Before, any error gave a bare 500 page.
 """
 
@@ -14,7 +14,7 @@ from aiohttp.test_utils import TestClient as _TestClient
 
 from event_service_gui.adapters import RaceplansAdapter
 from event_service_gui.adapters.login_errors import LoginExpiredError
-from event_service_gui.views.utils import NOT_PUBLISHED, error_text
+from event_service_gui.views.utils import error_text
 
 from .fake_http import FakeHttp
 from .test_publish import events, location  # noqa: F401
@@ -90,12 +90,12 @@ async def test_expired_login_goes_to_login_page(
 
 
 @pytest.mark.integration
-async def test_unpublished_event_redirect_passes_through(
+async def test_guest_can_export_unpublished_event(
     client: _TestClient, races: list
 ) -> None:
-    resp = await client.get(PAGE, allow_redirects=False)
-    assert resp.status == HTTPStatus.SEE_OTHER
-    assert location(resp) == ("/", {"informasjon": NOT_PUBLISHED})
+    resp = await client.get(PAGE)
+    assert resp.status == HTTPStatus.OK
+    assert "G11" in await resp.text()
 
 
 @pytest.mark.integration

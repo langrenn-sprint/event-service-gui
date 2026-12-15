@@ -105,6 +105,57 @@ async def test_contestants_create_one_redirects(
 
 
 @pytest.mark.integration
+async def test_manual_contestant_form_requires_bib(
+    admin: _TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def get_event_with_preview(*_) -> dict:
+        return EVENT
+
+    async def get_raceclasses(*_) -> list:
+        return []
+
+    monkeypatch.setattr(contestants, "get_event_with_preview", get_event_with_preview)
+    monkeypatch.setattr(
+        contestants.RaceclassesAdapter, "get_raceclasses", get_raceclasses
+    )
+    monkeypatch.setattr(contestants, "get_available_bib", lambda *_: returns(1))
+    monkeypatch.setattr(
+        contestants, "get_available_etteranmelding", lambda *_: returns([])
+    )
+    resp = await admin.get("/contestants?event_id=e1&action=new_manual")
+
+    assert resp.status == 200
+    text = await resp.text()
+    assert "Startnummer *" in text
+    assert 'name="bib" value="" min="1" max="9999" size=4 required' in text
+
+
+@pytest.mark.integration
+async def test_manual_contestant_post_rejects_missing_bib(
+    admin: _TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(contestants, "get_event", lambda *_: returns(EVENT))
+    created: list[dict] = []
+
+    async def create_contestant(_self, _token: str, _event_id: str, body: dict) -> str:
+        created.append(body)
+        return "201"
+
+    monkeypatch.setattr(
+        contestants.ContestantsAdapter, "create_contestant", create_contestant
+    )
+    resp = await admin.post(
+        "/contestants",
+        data={"create_one": "1", "event_id": "e1", "bib": ""},
+        allow_redirects=False,
+    )
+
+    assert resp.status == 303
+    assert "Startnummer" in URL(resp.headers["Location"]).query["informasjon"]
+    assert created == []
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("error", "expected_path"),
     [("500 Internal Server Error", "/events"), ("401 Unauthorized", "/login")],

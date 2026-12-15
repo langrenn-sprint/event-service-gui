@@ -20,7 +20,7 @@ from .utils import (
     error_message,
     error_text,
     get_event,
-    get_public_event,
+    get_event_with_preview,
     is_login_error,
     perform_seeding,
     raise_error,
@@ -44,7 +44,7 @@ class Contestants(web.View):
 
         try:
             user = await check_login_open(self)
-            event = await get_public_event(user, event_id)
+            event = await get_event_with_preview(user, event_id)
 
             try:
                 informasjon = self.request.rel_url.query["informasjon"]
@@ -238,7 +238,9 @@ async def add_to_startlist(token: str, event_id: str, klasse: str, bib: int) -> 
                     new_start["round"] = race["round"]
                     new_start["starting_position"] = len(race["start_entries"]) + 1
                     new_start["start_time"] = race["start_time"]
-        informasjon += await create_start(user, new_start)
+        informasjon += await create_start(
+            user, new_start, include_start_time=True
+        )
 
         # Handle R2 scenario
         if new_start["round"] == "R1":
@@ -250,7 +252,9 @@ async def add_to_startlist(token: str, event_id: str, klasse: str, bib: int) -> 
                         new_start["round"] = race["round"]
                         new_start["starting_position"] = len(race["start_entries"]) + 1
                         new_start["start_time"] = race["start_time"]
-            informasjon += await create_start(user, new_start)
+            informasjon += await create_start(
+                user, new_start, include_start_time=True
+            )
 
     return informasjon
 
@@ -259,8 +263,15 @@ async def create_one_contestant(token: str, event: dict, form: dict) -> str:
     """Load contestants from form. Place in startlist if relevant."""
     informasjon = ""
     klasse = ""
+    try:
+        bib = int(form["bib"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise web.HTTPBadRequest(
+            reason="Startnummer må være et tall mellom 1 og 9999."
+        ) from e
+    if not 1 <= bib <= 9999:
+        raise web.HTTPBadRequest(reason="Startnummer må være et tall mellom 1 og 9999.")
     request_body = get_contestant_from_form(event, form)
-    bib = request_body["bib"]
     if "create_one" in form:
         # 1. Add contestant.
         result = await ContestantsAdapter().create_contestant(

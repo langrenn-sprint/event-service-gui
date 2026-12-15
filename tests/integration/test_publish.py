@@ -1,23 +1,21 @@
 """Integration test cases for unpublished events (#250).
 
-An event is hidden from guests until event-admin publishes it. A guest who
-opens one of the public pages of an unpublished event is sent to the main
-page with a message, and the main page only lists published events for
-guests. Logged-in users of all roles see every event as before.
+The main page lists published events for guests, while direct links to public
+event pages remain accessible. Logged-in users also see unpublished events.
 """
 
 from collections.abc import AsyncIterator
 from http import HTTPStatus
 
 import pytest
-from aiohttp import web
 from aiohttp.test_utils import TestClient as _TestClient
 from yarl import URL
 
 from event_service_gui.adapters import EventsAdapter
+from event_service_gui.views import tasks
 from event_service_gui.views.utils import (
     NOT_PUBLISHED,
-    get_public_event,
+    get_event_with_preview,
     is_visible,
     visible_events,
 )
@@ -91,8 +89,8 @@ def events(monkeypatch: pytest.MonkeyPatch) -> dict:
 async def no_backend() -> AsyncIterator[FakeHttp]:
     """Other calls to the backend fail, as a service that is down.
 
-    The pages then end with some other error, which is fine here: the tests
-    only check whether the page is blocked for an unpublished event.
+    Public-page tests only check whether the unpublished event gate blocks
+    the request before those backend calls.
     """
     async with FakeHttp(passthrough=["http://127.0.0.1"]) as mocked:
         yield mocked
@@ -123,19 +121,22 @@ def test_visible_events() -> None:
 
 
 @pytest.mark.integration
-async def test_get_public_event(events: dict) -> None:
-    with pytest.raises(web.HTTPSeeOther) as e:
-        await get_public_event(GUEST, "e1")
-    assert e.value.location == f"/?informasjon={NOT_PUBLISHED}"
-    assert (await get_public_event(GUEST, "e2"))["id"] == "e2"
-    assert (await get_public_event(LOGGED_IN, "e1"))["id"] == "e1"
+async def test_get_event_with_preview_does_not_block_unpublished_events(
+    events: dict,
+) -> None:
+    event = await get_event_with_preview(GUEST, "e1")
+    assert event["id"] == "e1"
+    assert event["preview"] is False
+    assert (await get_event_with_preview(GUEST, "e2"))["id"] == "e2"
+    assert (await get_event_with_preview(LOGGED_IN, "e1"))["id"] == "e1"
 
 
 @pytest.mark.integration
-async def test_get_public_event_without_event_id() -> None:
-    """Without an event there is nothing to hide; the page decides what to do."""
-    event = await get_public_event(GUEST, "")
+async def test_get_event_with_preview_without_event_id() -> None:
+    """Without an event id, there is nothing to mark as a preview."""
+    event = await get_event_with_preview(GUEST, "")
     assert event["id"] == ""
+    assert event["preview"] is False
 
 
 # --- The public pages -----------------------------------------------------------
@@ -143,13 +144,11 @@ async def test_get_public_event_without_event_id() -> None:
 
 @pytest.mark.integration
 @pytest.mark.parametrize("page", PUBLIC_PAGES)
-async def test_guest_is_sent_away_from_unpublished_event(
+async def test_guest_direct_links_are_not_blocked_for_unpublished_events(
     client: _TestClient, events: dict, no_backend: FakeHttp, page: str
 ) -> None:
     resp = await client.get(page, allow_redirects=False)
-    assert blocked(resp)
-    # Nothing else about the event is read:
-    assert no_backend.requests == {}
+    assert not blocked(resp)
 
 
 @pytest.mark.integration
@@ -199,12 +198,11 @@ async def test_main_page_rest_lists_only_published_events_for_guests(
 
 
 @pytest.mark.integration
-async def test_main_page_shows_message_for_unpublished_event(
-    client: _TestClient, events: dict
+async def test_guest_direct_link_to_unpublished_event_is_not_blocked(
+    client: _TestClient, events: dict, no_backend: FakeHttp
 ) -> None:
-    resp = await client.get("/start?event_id=e1")  # follows the redirect
-    assert resp.status == HTTPStatus.OK
-    assert NOT_PUBLISHED in await resp.text()
+    resp = await client.get("/start?event_id=e1", allow_redirects=False)
+    assert not blocked(resp)
 
 
 @pytest.mark.integration
@@ -280,3 +278,60 @@ async def test_event_page_shows_published_checkbox(
     text = await resp.text()
     assert 'name=published id="published"' in text
     assert ('value="true" checked' in text) is checked
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("event_id", "published", "button_label"),
+    [
+        ("e1", True, "Publiser arrangement"),
+        ("e2", False, "Av-publiser arrangement"),
+    ],
+)
+async def test_tasks_page_shows_publish_action(
+    client: _TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    events: dict,
+    event_id: str,
+    published: bool,  # noqa: FBT001
+    button_label: str,
+) -> None:
+    async def get_task_status(*_) -> dict:
+        return {}
+
+    monkeypatch.setattr(tasks, "get_task_status", get_task_status)
+    await login(client, "event-admin")
+    resp = await client.get(f"/tasks?event_id={event_id}")
+
+    assert resp.status == HTTPStatus.OK
+    text = await resp.text()
+    expected_value = "true" if published else "false"
+    assert f'name="publish_event" value="{expected_value}"' in text
+    assert button_label in text
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("event_id", "published"), [("e1", True), ("e2", False)])
+async def test_tasks_page_publishes_and_unpublishes_event(
+    client: _TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    events: dict,
+    event_id: str,
+    published: bool,  # noqa: FBT001
+) -> None:
+    sent: list[dict] = []
+
+    async def update_event(_self, _token: str, _event_id: str, body: dict) -> int:
+        sent.append(body)
+        return HTTPStatus.NO_CONTENT
+
+    monkeypatch.setattr(EventsAdapter, "update_event", update_event)
+    await login(client, "event-admin")
+    resp = await client.post(
+        "/tasks",
+        data={"event_id": event_id, "publish_event": str(published).lower()},
+        allow_redirects=False,
+    )
+
+    assert resp.status == HTTPStatus.SEE_OTHER
+    assert sent[0]["published"] is published

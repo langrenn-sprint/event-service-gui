@@ -14,7 +14,7 @@ from event_service_gui.adapters import (
 from .utils import (
     check_login_open,
     get_display_style,
-    get_public_event,
+    get_event_with_preview,
     get_qualification_text,
     get_raceplan_summary,
     get_races_for_live_view,
@@ -31,7 +31,7 @@ class Start(web.View):
         try:
             user = await check_login_open(self)
             event_id = self.request.rel_url.query["event_id"]
-            event = await get_public_event(user, event_id)
+            event = await get_event_with_preview(user, event_id)
 
             try:
                 informasjon = self.request.rel_url.query["informasjon"]

@@ -7,6 +7,7 @@ from aiohttp import web
 
 from event_service_gui.adapters import (
     ContestantsAdapter,
+    EventsAdapter,
     RaceclassesAdapter,
     RaceplansAdapter,
     StartAdapter,
@@ -87,6 +88,31 @@ class Tasks(web.View):
                 )
                 informasjon += await TimeEventsService().shuffle_semi_final_templates(
                     user["token"], event_id
+                )
+            elif "publish_event" in form:
+                published_value = str(form["publish_event"])
+                if published_value not in {"true", "false"}:
+                    raise web.HTTPBadRequest(reason="Ugyldig publiseringsstatus.")
+                published = published_value == "true"
+                request_body = {
+                    "name": event["name"],
+                    "date_of_event": event["date_of_event"],
+                    "time_of_event": event["time_of_event"],
+                    "timezone": event["timezone"],
+                    "competition_format": event.get("competition_format"),
+                    "organiser": event["organiser"],
+                    "webpage": event["webpage"],
+                    "information": event["information"],
+                    "published": published,
+                    "id": event_id,
+                }
+                await EventsAdapter().update_event(
+                    user["token"], event_id, request_body
+                )
+                informasjon = (
+                    "Arrangementet er publisert."
+                    if published
+                    else "Arrangementet er av-publisert."
                 )
 
             elif "delete_all_cont" in form:

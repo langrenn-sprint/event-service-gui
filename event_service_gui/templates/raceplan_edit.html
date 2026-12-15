@@ -18,6 +18,23 @@
 {% block content %}
   <div id=spacer></div>
 
+  {% for raceclass in raceplan_summary %}
+    {% if raceclass.name == valgt_klasse %}
+      {% if raceclass.warning_pauseS or raceclass.warning_pauseF %}
+        <div class="w3-container" id=info>
+          {% if raceclass.warning_pauseS %}
+            <img width=15 src="../static/warning.png" alt="Advarsel" title="For kort hviletid før semifinalene">
+            For kort hviletid før semifinalene: {{ raceclass.min_pauseS }}.
+          {% endif %}
+          {% if raceclass.warning_pauseF %}
+            <img width=15 src="../static/warning.png" alt="Advarsel" title="For kort hviletid før finalene">
+            For kort hviletid før finalene: {{ raceclass.min_pauseF }}.
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+
   <! --- Display edit information --->
   {% for race in races %}
     <div id=spacer></div>
