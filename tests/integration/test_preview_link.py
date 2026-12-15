@@ -17,7 +17,6 @@ from aiohttp.test_utils import TestClient as _TestClient
 from event_service_gui.adapters import (
     PhotosAdapter,
     RaceclassesAdapter,
-    RaceplansAdapter,
 )
 from event_service_gui.services import preview_link
 from event_service_gui.views.events import NO_ACCESS_PREVIEW
@@ -197,20 +196,9 @@ async def test_no_button_without_key(
 @pytest.mark.integration
 @pytest.mark.parametrize("page", PUBLIC_PAGES)
 async def test_link_opens_every_public_page(
-    client: _TestClient,
-    events: dict,
-    no_backend: FakeHttp,
-    monkeypatch: pytest.MonkeyPatch,
-    page: str,
+    client: _TestClient, events: dict, no_backend: FakeHttp, page: str
 ) -> None:
     """Opened once, the link lets the guest move to the other pages without it."""
-
-    async def no_races(*_) -> list:
-        return []
-
-    # /csv has no error handling: without event-service it fails with 500,
-    # and the session is not saved.
-    monkeypatch.setattr(RaceplansAdapter, "get_all_races", no_races)
     token, _ = preview_link.make_token("e1")
     resp = await client.get(with_token(page, token), allow_redirects=False)
     assert not blocked(resp)
