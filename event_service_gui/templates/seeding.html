@@ -103,11 +103,11 @@
             <td></td>
             <td>Navn</td>
             <td>Klubb</td>
-            <td>Født</td>
+            {% if username != "Gjest" %}<td>Født</td>{% endif %}
             <td></td>
             <td>Klasse</td>
             <td>Region</td>
-            <td>Idrettsnr</td>
+            {% if username != "Gjest" %}<td>Idrettsnr</td>{% endif %}
           </tr>
           {% for contestant in contestants %}
             <tr>
@@ -130,11 +130,11 @@
                 <td></td>
                 <td>{{ contestant.first_name }} {{ contestant.last_name }}</td>
                 <td>{{ contestant.club }}{% if contestant.team %} / {{ contestant.team }}{% endif %}</td>
-                <td>{{ contestant.birth_date }}</td>
+                {% if username != "Gjest" %}<td>{{ contestant.birth_date }}</td>{% endif %}
                 <td>{{ contestant.gender }}</td>
                 <td>{{ contestant.ageclass }}</td>
                 <td>{{ contestant.region }}</td>
-                <td>{{ contestant.minidrett_id }}</td>
+                {% if username != "Gjest" %}<td>{{ contestant.minidrett_id }}</td>{% endif %}
             </tr>
             {% if loop.index in heat_separators %}
               <tr>

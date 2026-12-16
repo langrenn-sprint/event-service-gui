@@ -22,6 +22,7 @@ from .utils import (
     get_event,
     is_login_error,
     perform_seeding,
+    public_contestants,
     raise_error,
 )
 
@@ -43,6 +44,9 @@ class Contestants(web.View):
 
         try:
             user = await check_login_open(self)
+            # Guests only get the plain list; every action needs login (#253):
+            if self.request.rel_url.query.get("action") and not user["loggedin"]:
+                await check_login(self)
             event = await get_event(user["token"], event_id)
 
             try:
@@ -85,6 +89,7 @@ class Contestants(web.View):
                 contestants = await ContestantsAdapter().get_contestants_by_raceclass(
                     user["token"], event_id, valgt_klasse
                 )
+            contestants = public_contestants(user, contestants)
             for tmp_contestant in contestants:
                 tmp_contestant["club_logo"] = EventsAdapter().get_club_logo_url(
                     tmp_contestant["club"]

@@ -317,6 +317,24 @@ async def check_login_api(self) -> dict:
     }
 
 
+# Personal data about contestants that only logged-in users may see (#253).
+PRIVATE_CONTESTANT_FIELDS = ("birth_date", "email", "minidrett_id")
+
+
+def public_contestants(user: dict, contestants: list) -> list:
+    """Return the contestants as the user may see them.
+
+    Guests get copies without PRIVATE_CONTESTANT_FIELDS, so a page can't show
+    them by mistake; logged-in users get the contestants as they are.
+    """
+    if user.get("loggedin"):
+        return contestants
+    return [
+        {k: v for k, v in contestant.items() if k not in PRIVATE_CONTESTANT_FIELDS}
+        for contestant in contestants
+    ]
+
+
 async def check_login_open(self) -> dict:
     """Check login and return credentials, also for guests."""
     session = await get_session(self.request)
