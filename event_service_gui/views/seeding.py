@@ -19,6 +19,7 @@ from .utils import (
     get_event,
     get_heat_separators,
     perform_seeding,
+    public_contestants,
     raise_error,
 )
 
@@ -79,6 +80,7 @@ class Seeding(web.View):
                 heat_separators = await get_heat_separators(
                     user["token"], event_id, valgt_klasse
                 )
+            contestants = public_contestants(user, contestants)
             for tmp_contestant in contestants:
                 tmp_contestant["club_logo"] = EventsAdapter().get_club_logo_url(
                     tmp_contestant["club"]
