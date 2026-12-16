@@ -160,7 +160,6 @@
             <td></td>
             <td>Navn</td>
             <td>Klubb</td>
-            <td>Født</td>
             <td></td>
             <td>Klasse</td>
             <td>Region</td>
@@ -190,7 +189,6 @@
               {% endif %}
               <td>{{ contestant.first_name }} {{ contestant.last_name }}</td>
               <td>{{ contestant.club }}{% if contestant.team %} / {{ contestant.team }}{% endif %}</td>
-              <td>{{ contestant.birth_date }}</td>
               <td>{{ contestant.gender }}</td>
               <td>{{ contestant.ageclass }}</td>
               <td>{{ contestant.region }}</td>
@@ -220,8 +218,6 @@
                 <input type=text class="form-control" name="first_name" value="" required><br>
                 Etternavn *<br>
                 <input type=text class="form-control" name="last_name" value="" required><br>
-                Fødseldato<br>
-                <input type=text class="form-control" name="birth_date" value="" placeholder="01.01.2001" pattern="[0-9]{2}.[0-9]{2}.[0-9]{4}"><br>
                 Aldersklasse<br>
                 <select name="ageclass" class="form-control">
                   {% for klasse in raceclasses %}
@@ -241,8 +237,6 @@
                 <input type=text class="form-control" name="team" value=""><br>
                 Region<br>
                 <input type=text class="form-control" name="region" value=""><br>
-                Epost<br>
-                <input type=text class="form-control" name="email" value=""><br>
                 Seeding<br>
                 <input type=number class="form-control" name="seeding_points" value="" min="1" max="9999" size=4><br>
                 Idrettsnummer<br>
@@ -293,11 +287,6 @@
                 <td></td>
               </tr>
               <tr>
-                <td>Fødseldato</td>
-                <td><input type=text class="form-control" name="birth_date" value="{{ contestant.birth_date }}"></td>
-                <td></td>
-              </tr>
-              <tr>
                 <td>Kjønn</td>
                 <td><input type=text class="form-control" name="gender" value="{{ contestant.gender }}"></td>
                 <td></td>
@@ -332,11 +321,6 @@
               <tr>
                 <td>Team</td>
                 <td><input type=text class="form-control" name="team" value="{{ contestant.team }}"></td>
-                <td></td>
-              </tr>
-              <tr>
-                <td>Epost</td>
-                <td><input type=text class="form-control" name="email" value="{{ contestant.email }}"></td>
                 <td></td>
               </tr>
               <tr>
@@ -375,17 +359,15 @@
       <table>
         {% if action == "all_attributes" %}
           <tr id=headerblue>
-            <td colspan="11"><b>Deltakere</b></td>
+            <td colspan="9"><b>Deltakere</b></td>
           </tr>
           <tr id=subheader>
             <td>Startnr</td>
             <td>Navn</td>
-            <td>Født</td>
             <td></td>
             <td>Klasse</td>
             <td>Klubb</td>
             <td>Region</td>
-            <td>Email</td>
             <td>Idrettsnummer</td>
             <td>Seeding</td>
             <td>Påmeldt tid</td>
@@ -394,7 +376,6 @@
               <tr>
                 <td>{{ contestant.bib }}</td>
                 <td>{{ contestant.first_name }} {{ contestant.last_name }}</td>
-                <td>{{ contestant.birth_date }}</td>
                 <td>{{ contestant.gender }}</td>
                 <td>{{ contestant.ageclass }}</td>
                 <td>
@@ -402,7 +383,6 @@
                   {{ contestant.club }}{% if contestant.team %} / {{ contestant.team }}{% endif %}
                 </td>
                 <td>{{ contestant.region }}</td>
-                <td>{{ contestant.email }}</td>
                 <td>{{ contestant.minidrett_id }}</td>
                 <td>{{ contestant.seeding_points }}</td>
                 <td>{{ contestant.registration_date_time }}</td>
