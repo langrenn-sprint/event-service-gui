@@ -12,7 +12,7 @@ from event_service_gui.adapters import (
     StartAdapter,
 )
 
-from .utils import check_login_open, get_event_with_preview, raise_error
+from .utils import check_login_open, raise_error
 
 # The exports /csv can make, given as ?action=:
 ACTIONS = ("raceplan", "startlist", "contestants", "results")
@@ -40,7 +40,6 @@ class CsvList(web.View):
 
         try:
             user = await check_login_open(self)
-            await get_event_with_preview(user, event_id)
 
             if action == "raceplan":
                 csvdata = await RaceplansAdapter().get_all_races(

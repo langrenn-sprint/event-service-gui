@@ -108,13 +108,13 @@ async def test_contestants_create_one_redirects(
 async def test_manual_contestant_form_requires_bib(
     admin: _TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def get_event_with_preview(*_) -> dict:
+    async def get_event(*_) -> dict:
         return EVENT
 
     async def get_raceclasses(*_) -> list:
         return []
 
-    monkeypatch.setattr(contestants, "get_event_with_preview", get_event_with_preview)
+    monkeypatch.setattr(contestants, "get_event", get_event)
     monkeypatch.setattr(
         contestants.RaceclassesAdapter, "get_raceclasses", get_raceclasses
     )

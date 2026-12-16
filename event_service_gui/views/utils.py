@@ -6,7 +6,6 @@ import json
 import logging
 import re
 import secrets
-import time
 from typing import Any, NoReturn
 from urllib.parse import urlencode, urlsplit
 
@@ -31,7 +30,6 @@ from event_service_gui.adapters.competition_format_adapter import (
 from event_service_gui.adapters.login_errors import LoginExpiredError, is_login_error
 from event_service_gui.services import (
     RaceclassResultsService,
-    preview_link,
 )
 
 ADMIN_ROLE = "admin"
@@ -319,44 +317,16 @@ async def check_login_api(self) -> dict:
     }
 
 
-# Session key for the events a guest may preview: {event id: expiry} (#251).
-PREVIEW_SESSION_KEY = "preview_events"
-
-
 async def check_login_open(self) -> dict:
-    """Check login and return credentials, also for guests.
-
-    A guest who opens a page with a valid preview link (?preview=<token>)
-    gets the preview banner until the link expires. This is kept in the
-    session so the banner persists while navigating without the token.
-    user["previews"] holds {event id: expiry}.
-    """
+    """Check login and return credentials, also for guests."""
     session = await get_session(self.request)
-    loggedin = UserAdapter().isloggedin(session)
-    if loggedin:
+    if UserAdapter().isloggedin(session):
         return {
             "name": session["name"],
             "loggedin": True,
             "token": session["token"],
         }
-    user = {"name": "Gjest", "loggedin": False, "token": ""}
-    now = time.time()
-    stored = session.get(PREVIEW_SESSION_KEY)
-    previews = {
-        str(event_id): int(expires)
-        for event_id, expires in (stored if isinstance(stored, dict) else {}).items()
-        if isinstance(expires, int) and expires > now
-    }
-    token = self.request.rel_url.query.get("preview", "")
-    if token:
-        valid = preview_link.verify_token(token, now)
-        if valid:
-            event_id, expires = valid
-            previews[event_id] = expires
-    if previews != stored and (previews or stored):
-        session[PREVIEW_SESSION_KEY] = previews
-    user["previews"] = previews
-    return user
+    return {"name": "Gjest", "loggedin": False, "token": ""}
 
 
 async def get_format_templates(user: dict) -> list:
@@ -504,42 +474,18 @@ async def get_event(token: str, event_id: str) -> dict:
     return event
 
 
-NOT_PUBLISHED = "Arrangementet er ikke publisert ennå."
-
-
-def is_preview(user: dict, event: dict) -> bool:
-    """Return True if a guest sees an unpublished event with a preview link (#251)."""
-    expires = user.get("previews", {}).get(str(event.get("id", "")), 0)
-    return (
-        not user.get("loggedin")
-        and not event.get("published")
-        and expires > time.time()
-    )
-
-
 def is_visible(user: dict, event: dict) -> bool:
-    """Return True if the event should appear in the main-page listing (#250).
+    """Return True if the event is listed on the main page for the user.
 
-    Guests see published events and any event they have a valid preview link
-    for; logged-in users of all roles see all.
+    Guests only get published events listed; logged-in users of all roles get
+    all. Pages for an unpublished event still open with a direct link.
     """
-    return (
-        bool(user.get("loggedin"))
-        or bool(event.get("published"))
-        or is_preview(user, event)
-    )
+    return bool(user.get("loggedin")) or bool(event.get("published"))
 
 
 def visible_events(user: dict, events: list) -> list:
-    """Return the events the user may see, e.g. for the list on the main page."""
+    """Return the events listed on the main page for the user."""
     return [event for event in events if is_visible(user, event)]
-
-
-async def get_event_with_preview(user: dict, event_id: str) -> dict:
-    """Get an event and mark it as a preview when a guest has a valid link."""
-    event = await get_event(user["token"], event_id)
-    event["preview"] = bool(event_id) and is_preview(user, event)
-    return event
 
 
 def get_next_race_info(next_race_time_events: list, race_id: str) -> list:

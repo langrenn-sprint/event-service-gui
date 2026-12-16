@@ -16,7 +16,7 @@ from .utils import (
     check_login,
     check_login_open,
     error_message,
-    get_event_with_preview,
+    get_event,
     get_heat_separators,
     perform_seeding,
     raise_error,
@@ -40,7 +40,7 @@ class Seeding(web.View):
 
         try:
             user = await check_login_open(self)
-            event = await get_event_with_preview(user, event_id)
+            event = await get_event(user["token"], event_id)
 
             try:
                 informasjon = self.request.rel_url.query["informasjon"]
