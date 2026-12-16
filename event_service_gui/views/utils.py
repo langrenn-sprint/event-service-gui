@@ -318,7 +318,7 @@ async def check_login_api(self) -> dict:
 
 
 # Personal data about contestants that only logged-in users may see (#253).
-PRIVATE_CONTESTANT_FIELDS = ("birth_date", "email", "minidrett_id")
+PRIVATE_CONTESTANT_FIELDS = ("minidrett_id",)
 
 
 def public_contestants(user: dict, contestants: list) -> list:

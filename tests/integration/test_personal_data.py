@@ -1,9 +1,12 @@
 """Integration test cases for contestants' personal data (#253).
 
-Guests must not see contestants' email, birth date or Minidrett-ID on any
-page or export. The contestants CSV export, and the contestants page with an
-action, need login. Guests keep the plain contestants list and the seeding
-page, without these fields. Logged-in users see everything as before.
+Guests must not see contestants' Minidrett-ID on any page or export. The
+contestants CSV export, and the contestants page with an action, need login.
+Guests keep the plain contestants list and the seeding page, without it.
+Logged-in users see it.
+
+Birth date and email are not used (data minimisation): no page or export shows
+them to anyone, even if the backend should send them.
 """
 
 from http import HTTPStatus
@@ -23,6 +26,7 @@ from .test_publish import events, location  # noqa: F401
 from .test_system_status import login
 
 # Made-up contestant; the private values are easy to find in a response.
+# Birth date and email are here as if the backend still sent them.
 CONTESTANT = {
     "id": "c1",
     "bib": 7,
@@ -40,6 +44,7 @@ CONTESTANT = {
     "registration_date_time": "2026-12-01T12:00:00",
 }
 PRIVATE_VALUES = [CONTESTANT[field] for field in PRIVATE_CONTESTANT_FIELDS]
+UNUSED_VALUES = [CONTESTANT["birth_date"], CONTESTANT["email"]]
 GUEST = {"name": "Gjest", "loggedin": False, "token": ""}
 LOGGED_IN = {"name": "kari", "loggedin": True, "token": "t"}
 CONTESTANT_ACTIONS = [
@@ -88,6 +93,10 @@ def has_private_data(text: str) -> list:
     return [value for value in PRIVATE_VALUES if value in text]
 
 
+def has_unused_data(text: str) -> list:
+    return [value for value in UNUSED_VALUES if value in text]
+
+
 # --- The helper -----------------------------------------------------------------
 
 
@@ -96,7 +105,7 @@ def test_public_contestants() -> None:
     guest_view = public_contestants(GUEST, [CONTESTANT])
     assert not set(PRIVATE_CONTESTANT_FIELDS) & set(guest_view[0])
     assert guest_view[0]["first_name"] == "Testa"
-    assert CONTESTANT["email"]  # the original is not changed
+    assert CONTESTANT["minidrett_id"]  # the original is not changed
     assert public_contestants(LOGGED_IN, [CONTESTANT]) == [CONTESTANT]
 
 
@@ -121,6 +130,7 @@ async def test_logged_in_user_exports_contestants(
     await login(client, "event-admin")
     text = await page(client, "/csv?event_id=e1&action=contestants")
     assert has_private_data(text) == PRIVATE_VALUES
+    assert has_unused_data(text) == []
 
 
 # --- Contestants page -----------------------------------------------------------
@@ -154,6 +164,7 @@ async def test_logged_in_user_sees_all_attributes(
     await login(client, "contestant-admin")
     text = await page(client, "/contestants?event_id=e1&action=all_attributes")
     assert has_private_data(text) == PRIVATE_VALUES
+    assert has_unused_data(text) == []
 
 
 # --- Seeding page ---------------------------------------------------------------
@@ -171,10 +182,22 @@ async def test_guest_sees_seeding_without_private_data(
 
 
 @pytest.mark.integration
-async def test_logged_in_user_sees_seeding_with_birth_date_and_id(
+async def test_logged_in_user_sees_seeding_with_id(
     client: _TestClient, contestants: None
 ) -> None:
     await login(client, "event-admin")
     text = await page(client, "/seeding?event_id=e1")
-    assert CONTESTANT["birth_date"] in text
     assert CONTESTANT["minidrett_id"] in text
+    assert has_unused_data(text) == []
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("action", ["edit_mode", "update_one&id=c1", "new_manual"])
+async def test_no_birth_date_or_email_in_contestant_forms(
+    client: _TestClient, contestants: None, action: str
+) -> None:
+    await login(client, "admin")
+    text = await page(client, f"/contestants?event_id=e1&action={action}")
+    assert has_unused_data(text) == []
+    for field in ("birth_date", "email"):
+        assert f'name="{field}"' not in text, field

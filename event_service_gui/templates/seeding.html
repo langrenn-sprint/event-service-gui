@@ -103,7 +103,6 @@
             <td></td>
             <td>Navn</td>
             <td>Klubb</td>
-            {% if username != "Gjest" %}<td>Født</td>{% endif %}
             <td></td>
             <td>Klasse</td>
             <td>Region</td>
@@ -130,7 +129,6 @@
                 <td></td>
                 <td>{{ contestant.first_name }} {{ contestant.last_name }}</td>
                 <td>{{ contestant.club }}{% if contestant.team %} / {{ contestant.team }}{% endif %}</td>
-                {% if username != "Gjest" %}<td>{{ contestant.birth_date }}</td>{% endif %}
                 <td>{{ contestant.gender }}</td>
                 <td>{{ contestant.ageclass }}</td>
                 <td>{{ contestant.region }}</td>
