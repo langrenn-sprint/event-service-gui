@@ -2,8 +2,7 @@
 
 Errors on /csv are handled as on the other pages: an expired login sends
 the user to the login page, and other errors send the user to the main page
-with a message. Guests can export an unpublished event through a direct link.
-Before, any error gave a bare 500 page.
+with a message. Before, any error gave a bare 500 page.
 """
 
 from http import HTTPStatus

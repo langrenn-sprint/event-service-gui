@@ -1,19 +1,13 @@
 """Resource module for main view."""
 
-import datetime as dt
 import logging
-from urllib.parse import urlencode
 
 import aiohttp_jinja2
 from aiohttp import web
-from aiohttp_session import get_session
 
 from event_service_gui.adapters import EventsAdapter
-from event_service_gui.services import preview_link
 
-from .users import format_time
 from .utils import (
-    ADMIN_ROLE,
     check_login,
     copy_format_to_event,
     error_message,
@@ -21,27 +15,6 @@ from .utils import (
     get_format_templates,
     raise_error,
 )
-
-# Roles that may make preview links (#251), the same that may edit the event:
-PREVIEW_ROLES = (ADMIN_ROLE, "event-admin")
-NO_ACCESS_PREVIEW = (
-    "Du har ikke tilgang til å lage forhåndsvisningslenker. "
-    "Krever rollen admin eller event-admin."
-)
-# Session key for a new preview link, shown once on the next page.
-PREVIEW_LINK_KEY = "new_preview_link"
-
-
-def new_preview_link(event_id: str) -> dict:
-    """Return a new preview link for the event: path and when it expires.
-
-    The page adds the address the admin sees in the browser, so the link
-    works behind a proxy.
-    """
-    token, expires = preview_link.make_token(event_id)
-    query = urlencode({"event_id": event_id, "preview": token})
-    expires_iso = dt.datetime.fromtimestamp(expires, tz=dt.UTC).isoformat()
-    return {"path": f"/start?{query}", "expires": format_time(expires_iso)}
 
 
 class Events(web.View):
@@ -79,9 +52,6 @@ class Events(web.View):
 
             # The templates to choose from when the event is created:
             competition_formats = await get_format_templates(user) if create_new else []
-            # a new preview link is shown once:
-            session = await get_session(self.request)
-            new_link = session.pop(PREVIEW_LINK_KEY, None)
 
             return await aiohttp_jinja2.render_template_async(
                 "events.html",
@@ -96,9 +66,6 @@ class Events(web.View):
                     "event_id": event_id,
                     "informasjon": informasjon,
                     "username": user["name"],
-                    "can_preview": user["role"] in PREVIEW_ROLES,
-                    "preview_available": preview_link.is_available(),
-                    "preview_link": new_link,
                 },
             )
         except Exception as e:
@@ -141,35 +108,26 @@ class Events(web.View):
             if "update" in form:
                 # Update event
                 event_id = str(form["event_id"])
+                # PUT replaces the event. The format is changed under "Rediger
+                # oppsett" and publishing on "Sette renn", so keep what the
+                # event has now:
+                stored = await EventsAdapter().get_event(user["token"], event_id)
                 request_body = {
                     "name": form["name"],
                     "date_of_event": form["date_of_event"],
                     "time_of_event": form["time_of_event"],
                     "timezone": form["timezone"],
-                    # The format is changed under "Rediger oppsett"; keep the
-                    # name the event has now:
-                    "competition_format": (
-                        await EventsAdapter().get_event(user["token"], event_id)
-                    ).get("competition_format"),
+                    "competition_format": stored.get("competition_format"),
                     "organiser": form["organiser"],
                     "webpage": form["webpage"],
                     "information": form["information"],
-                    # PUT replaces the event, so the flag is always sent:
-                    "published": "published" in form,
+                    "published": bool(stored.get("published")),
                     "id": event_id,
                 }
                 await EventsAdapter().update_event(
                     user["token"], event_id, request_body
                 )
                 informasjon = "Arrangementinformasjonen er oppdatert."
-            elif "preview_link" in form:
-                event_id = str(form["event_id"])
-                if user["role"] in PREVIEW_ROLES:
-                    session = await get_session(self.request)
-                    session[PREVIEW_LINK_KEY] = new_preview_link(event_id)
-                    informasjon = "Ny forhåndsvisningslenke er laget."
-                else:
-                    informasjon = NO_ACCESS_PREVIEW
             elif "delete" in form:
                 event_id = str(form["event_id"])
                 await EventsAdapter().delete_event(user["token"], event_id)

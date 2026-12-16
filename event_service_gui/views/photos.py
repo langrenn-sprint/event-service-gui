@@ -10,7 +10,7 @@ from event_service_gui.adapters import (
 
 from .utils import (
     check_login_open,
-    get_event_with_preview,
+    get_event,
     raise_error,
 )
 
@@ -30,7 +30,7 @@ class Photos(web.View):
             informasjon = ""
         try:
             user = await check_login_open(self)
-            event = await get_event_with_preview(user, event_id)
+            event = await get_event(user["token"], event_id)
 
             try:
                 valgt_klasse = self.request.rel_url.query["klasse"]

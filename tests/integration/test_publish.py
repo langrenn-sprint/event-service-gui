@@ -1,24 +1,20 @@
-"""Integration test cases for unpublished events (#250).
+"""Integration test cases for published and unpublished events.
 
-The main page lists published events for guests, while direct links to public
-event pages remain accessible. Logged-in users also see unpublished events.
+The main page lists only published events for guests; logged-in users get
+all events listed, with unpublished ones marked. Direct links to an
+unpublished event's pages still work for guests. Event-admin publishes and
+unpublishes on "Sette renn" (#249).
 """
 
-from collections.abc import AsyncIterator
 from http import HTTPStatus
 
 import pytest
 from aiohttp.test_utils import TestClient as _TestClient
 from yarl import URL
 
-from event_service_gui.adapters import EventsAdapter
+from event_service_gui.adapters import EventsAdapter, PhotosAdapter, RaceclassesAdapter
 from event_service_gui.views import tasks
-from event_service_gui.views.utils import (
-    NOT_PUBLISHED,
-    get_event_with_preview,
-    is_visible,
-    visible_events,
-)
+from event_service_gui.views.utils import is_visible, visible_events
 
 from .fake_http import FakeHttp
 from .test_system_status import login
@@ -39,30 +35,10 @@ GUEST = {"name": "Gjest", "loggedin": False, "token": ""}
 LOGGED_IN = {"name": "kari", "loggedin": True, "token": "t"}
 ROLES = ["admin", "event-admin", "result-admin", "contestant-admin"]
 
-# The pages guests may open, for event e1:
-PUBLIC_PAGES = [
-    "/start?event_id=e1",
-    "/live?event_id=e1",
-    "/resultat?event_id=e1",
-    "/photos?event_id=e1",
-    "/print_lists?event_id=e1&action=raceplan",
-    "/csv?event_id=e1&action=raceplan",
-    "/contestants?event_id=e1",
-    "/seeding?event_id=e1",
-]
-
 
 def location(resp) -> tuple[str, dict]:
     url = URL(resp.headers["Location"])
     return url.path, dict(url.query)
-
-
-def blocked(resp) -> bool:
-    """True if the response sends the user away because of the unpublished event."""
-    return resp.status == HTTPStatus.SEE_OTHER and location(resp) == (
-        "/",
-        {"informasjon": NOT_PUBLISHED},
-    )
 
 
 @pytest.fixture
@@ -83,17 +59,6 @@ def events(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(EventsAdapter, "get_event_format", get_event_format)
     monkeypatch.setattr(EventsAdapter, "get_all_events", get_all_events)
     return stored
-
-
-@pytest.fixture
-async def no_backend() -> AsyncIterator[FakeHttp]:
-    """Other calls to the backend fail, as a service that is down.
-
-    Public-page tests only check whether the unpublished event gate blocks
-    the request before those backend calls.
-    """
-    async with FakeHttp(passthrough=["http://127.0.0.1"]) as mocked:
-        yield mocked
 
 
 # --- The rule -------------------------------------------------------------------
@@ -120,57 +85,35 @@ def test_visible_events() -> None:
     assert visible_events(LOGGED_IN, [EVENT, PUBLISHED]) == [EVENT, PUBLISHED]
 
 
-@pytest.mark.integration
-async def test_get_event_with_preview_does_not_block_unpublished_events(
-    events: dict,
-) -> None:
-    event = await get_event_with_preview(GUEST, "e1")
-    assert event["id"] == "e1"
-    assert event["preview"] is False
-    assert (await get_event_with_preview(GUEST, "e2"))["id"] == "e2"
-    assert (await get_event_with_preview(LOGGED_IN, "e1"))["id"] == "e1"
-
-
-@pytest.mark.integration
-async def test_get_event_with_preview_without_event_id() -> None:
-    """Without an event id, there is nothing to mark as a preview."""
-    event = await get_event_with_preview(GUEST, "")
-    assert event["id"] == ""
-    assert event["preview"] is False
-
-
 # --- The public pages -----------------------------------------------------------
 
 
-@pytest.mark.integration
-@pytest.mark.parametrize("page", PUBLIC_PAGES)
-async def test_guest_direct_links_are_not_blocked_for_unpublished_events(
-    client: _TestClient, events: dict, no_backend: FakeHttp, page: str
-) -> None:
-    resp = await client.get(page, allow_redirects=False)
-    assert not blocked(resp)
+@pytest.fixture
+def photos_page(monkeypatch: pytest.MonkeyPatch, events: dict) -> str:
+    """/photos for e1, which renders without other backend calls."""
+
+    async def empty(*_, **__) -> list:
+        return []
+
+    monkeypatch.setattr(RaceclassesAdapter, "get_raceclasses", empty)
+    monkeypatch.setattr(PhotosAdapter, "get_all_photos", empty)
+    return "/photos?event_id=e1"
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("page", PUBLIC_PAGES)
-async def test_guest_sees_published_event(
-    client: _TestClient, events: dict, no_backend: FakeHttp, page: str
+@pytest.mark.parametrize("published", [False, True])
+async def test_guest_opens_event_page_with_direct_link(
+    client: _TestClient,
+    events: dict,
+    photos_page: str,
+    published: bool,  # noqa: FBT001
 ) -> None:
-    events["e1"]["published"] = True
-    resp = await client.get(page, allow_redirects=False)
-    assert not blocked(resp)
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("role", ROLES)
-@pytest.mark.parametrize("page", PUBLIC_PAGES)
-async def test_logged_in_user_sees_unpublished_event(
-    client: _TestClient, events: dict, page: str, role: str
-) -> None:
-    await login(client, role)
+    """A direct link works for guests whether or not the event is published."""
+    events["e1"]["published"] = published
     async with FakeHttp(passthrough=["http://127.0.0.1"]):
-        resp = await client.get(page, allow_redirects=False)
-    assert not blocked(resp)
+        resp = await client.get(photos_page)
+    assert resp.status == HTTPStatus.OK
+    assert resp.url.path == "/photos"
 
 
 # --- The main page --------------------------------------------------------------
@@ -198,14 +141,6 @@ async def test_main_page_rest_lists_only_published_events_for_guests(
 
 
 @pytest.mark.integration
-async def test_guest_direct_link_to_unpublished_event_is_not_blocked(
-    client: _TestClient, events: dict, no_backend: FakeHttp
-) -> None:
-    resp = await client.get("/start?event_id=e1", allow_redirects=False)
-    assert not blocked(resp)
-
-
-@pytest.mark.integration
 @pytest.mark.parametrize("role", ROLES)
 async def test_main_page_marks_unpublished_events_for_logged_in_users(
     client: _TestClient, events: dict, role: str
@@ -219,13 +154,13 @@ async def test_main_page_marks_unpublished_events_for_logged_in_users(
     assert text.count("Ikke publisert") == 1
 
 
-# --- Publishing on the event page -----------------------------------------------
+# --- Saving the event page keeps the published flag --------------------------
 
 
-def event_form(**fields: str) -> dict:
+def event_form(event_id: str, **fields: str) -> dict:
     return {
         "update": "1",
-        "event_id": "e1",
+        "event_id": event_id,
         "name": EVENT["name"],
         "date_of_event": EVENT["date_of_event"],
         "time_of_event": EVENT["time_of_event"],
@@ -238,18 +173,20 @@ def event_form(**fields: str) -> dict:
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    ("form", "published"),
-    [(event_form(published="true"), True), (event_form(), False)],
-)
-async def test_event_page_publishes_and_unpublishes(
+@pytest.mark.parametrize(("event_id", "published"), [("e1", False), ("e2", True)])
+@pytest.mark.parametrize("extra", [{}, {"published": "true"}, {"published": ""}])
+async def test_saving_event_keeps_published(
     client: _TestClient,
     monkeypatch: pytest.MonkeyPatch,
     events: dict,
-    form: dict,
+    event_id: str,
     published: bool,  # noqa: FBT001
+    extra: dict,
 ) -> None:
-    """PUT replaces the event, so the flag is always sent: unchecked is False."""
+    """PUT replaces the event, so the stored flag is sent; the form can't change it.
+
+    Publishing is done on "Sette renn" only.
+    """
     sent: list[dict] = []
 
     async def update_event(_self, _token: str, _event_id: str, body: dict) -> int:
@@ -258,26 +195,22 @@ async def test_event_page_publishes_and_unpublishes(
 
     monkeypatch.setattr(EventsAdapter, "update_event", update_event)
     await login(client, "event-admin")
-    resp = await client.post("/events", data=form, allow_redirects=False)
+    resp = await client.post(
+        "/events", data=event_form(event_id, **extra), allow_redirects=False
+    )
     assert resp.status == HTTPStatus.SEE_OTHER
     assert sent[0]["published"] is published
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(("event_id", "checked"), [("e1", False), ("e2", True)])
-async def test_event_page_shows_published_checkbox(
-    client: _TestClient,
-    events: dict,
-    event_id: str,
-    checked: bool,  # noqa: FBT001
+async def test_event_page_has_no_publish_checkbox(
+    client: _TestClient, events: dict
 ) -> None:
     await login(client, "event-admin")
     async with FakeHttp(passthrough=["http://127.0.0.1"]):
-        resp = await client.get(f"/events?event_id={event_id}")
+        resp = await client.get("/events?event_id=e1")
     assert resp.status == HTTPStatus.OK
-    text = await resp.text()
-    assert 'name=published id="published"' in text
-    assert ('value="true" checked' in text) is checked
+    assert "name=published" not in await resp.text()
 
 
 @pytest.mark.integration

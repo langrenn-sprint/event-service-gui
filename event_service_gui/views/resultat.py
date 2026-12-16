@@ -11,7 +11,7 @@ from event_service_gui.adapters import (
 
 from .utils import (
     check_login_open,
-    get_event_with_preview,
+    get_event,
     is_login_error,
     raise_error,
 )
@@ -33,7 +33,7 @@ class Resultat(web.View):
 
         try:
             user = await check_login_open(self)
-            event = await get_event_with_preview(user, event_id)
+            event = await get_event(user["token"], event_id)
 
             foto = []
             informasjon = ""
